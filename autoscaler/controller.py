@@ -1,0 +1,212 @@
+"""Live Ridge-forecast plus PPO controller for a Kubernetes deployment."""
+
+import os
+from collections import deque
+from math import ceil
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import requests
+from fastapi import FastAPI, HTTPException, Response
+from pydantic import BaseModel
+
+from autoscaler.forecast_model import ForecastModel, LAGS
+from autoscaler.kubernetes_scaler import KubernetesScaler
+from autoscaler.observation import build_observation as make_observation
+from autoscaler.ppo_agent import PPOAgent
+from autoscaler.sb3_agent import SB3PPOAgent
+
+TARGET_URL = os.getenv("TARGET_URL", "http://127.0.0.1:8001")
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "")
+MODEL_PATH = Path(os.getenv("MODEL_PATH", Path(__file__).resolve().parents[1] / "results" / "ppo_agent.npz"))
+MIN_REPLICAS = int(os.getenv("MIN_REPLICAS", "1"))
+MAX_REPLICAS = int(os.getenv("MAX_REPLICAS", "3"))
+FORECAST_HORIZON = int(os.getenv("FORECAST_HORIZON", "3"))
+MAX_REQUEST_RATE = float(os.getenv("MAX_REQUEST_RATE", "250"))
+SCALE_UP_REQUEST_RATE_PER_REPLICA = float(
+    os.getenv("SCALE_UP_REQUEST_RATE_PER_REPLICA", "45")
+)
+SCALE_UP_CPU_PERCENT = float(os.getenv("SCALE_UP_CPU_PERCENT", "70"))
+
+app = FastAPI(title="Ridge + PPO Kubernetes Controller", version="2.0.0")
+current_replicas = MIN_REPLICAS
+previous_cpu = 0.0
+previous_rps = 0.0
+demand_history: deque[float] = deque(maxlen=240)
+scaler = KubernetesScaler()
+last_decision: "Decision | None" = None
+
+
+class Decision(BaseModel):
+    cpu_percent: float
+    memory_mb: float
+    request_rate_rps: float
+    predicted_rps: float
+    prediction_horizon: int
+    current_replicas: int
+    recommended_replicas: int
+    actual_kubernetes_replicas: int
+    action: Literal["scale_up", "hold", "scale_down"]
+    policy_action: Literal["scale_up", "hold", "scale_down"]
+    scaling_applied: bool
+    source: Literal["ppo"] = "ppo"
+
+
+def load_agent() -> PPOAgent | SB3PPOAgent:
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(f"Missing PPO model artifact: {MODEL_PATH}")
+    if MODEL_PATH.suffix == ".zip":
+        return SB3PPOAgent.load(MODEL_PATH)
+    return PPOAgent.load(MODEL_PATH)
+
+
+def forecast_request_rate(current_rate: float) -> float:
+    """Forecast the next interval once enough live observations exist."""
+    history = list(demand_history)
+    if len(history) < LAGS + 1:
+        return max(0.0, current_rate)
+    model = ForecastModel().fit(np.asarray(history, dtype=float))
+    return float(model.predict(np.asarray(history[-LAGS:], dtype=float), FORECAST_HORIZON)[-1])
+
+
+@app.get("/health")
+def health() -> dict[str, object]:
+    return {
+        "status": "ok",
+        "model": str(MODEL_PATH),
+        "kubernetes_enabled": scaler.enabled,
+        "deployment": scaler.deployment,
+        "prometheus_enabled": bool(PROMETHEUS_URL),
+    }
+
+
+def _prometheus_value(query: str) -> float:
+    response = requests.get(
+        f"{PROMETHEUS_URL.rstrip('/')}/api/v1/query",
+        params={"query": query},
+        timeout=2,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    results = payload.get("data", {}).get("result", [])
+    if not results:
+        raise ValueError(f"Prometheus returned no samples for {query}")
+    value = float(results[0]["value"][1])
+    if not np.isfinite(value):
+        raise ValueError(f"Prometheus returned a non-finite value for {query}")
+    return value
+
+
+def fetch_metrics() -> dict[str, float]:
+    if PROMETHEUS_URL:
+        return {
+            # Request rate must be summed across replicas. CPU and memory use
+            # the hottest pod so one overloaded replica can trigger scaling.
+            "cpu_percent": _prometheus_value("max(autoscaler_process_cpu_percent)"),
+            "memory_mb": _prometheus_value("max(autoscaler_process_memory_mb)"),
+            "request_rate_rps": _prometheus_value("sum(autoscaler_request_rate_rps)"),
+        }
+    response = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=2)
+    response.raise_for_status()
+    return response.json()
+
+
+@app.get("/metrics")
+def prometheus_metrics() -> Response:
+    decision = last_decision
+    replicas = decision.actual_kubernetes_replicas if decision else current_replicas
+    action = decision.action if decision else "hold"
+    action_value = {"scale_up": 1, "hold": 0, "scale_down": -1}[action]
+    body = (
+        "# HELP autoscaler_replicas Current deployment replicas.\n"
+        "# TYPE autoscaler_replicas gauge\n"
+        f"autoscaler_replicas {replicas}\n"
+        "# HELP autoscaler_predicted_rps Forecast request rate.\n"
+        "# TYPE autoscaler_predicted_rps gauge\n"
+        f"autoscaler_predicted_rps {decision.predicted_rps if decision else 0}\n"
+        "# HELP autoscaler_action Scaling action (-1 down, 0 hold, 1 up).\n"
+        "# TYPE autoscaler_action gauge\n"
+        f"autoscaler_action {action_value}\n"
+    )
+    return Response(content=body, media_type="text/plain; version=0.0.4")
+
+
+@app.get("/decision", response_model=Decision)
+def decision() -> Decision:
+    global current_replicas, previous_cpu, previous_rps, last_decision
+    try:
+        metrics = fetch_metrics()
+        required = {"cpu_percent", "memory_mb"}
+        if not required.issubset(metrics):
+            raise ValueError(f"metrics missing fields: {sorted(required - set(metrics))}")
+        metrics.setdefault("request_rate_rps", 0.0)
+        agent = load_agent()
+        current_replicas = scaler.current_replicas(current_replicas)
+        current_rate = float(metrics["request_rate_rps"])
+        if not np.isfinite(current_rate) or current_rate < 0:
+            raise ValueError("request_rate_rps must be finite and non-negative")
+        demand_history.append(current_rate)
+        predicted_rps = forecast_request_rate(current_rate)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Application metrics unavailable: {exc}") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (RuntimeError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    observed_replicas = current_replicas
+    observation = make_observation(
+        float(metrics["cpu_percent"]),
+        float(metrics["memory_mb"]),
+        current_rate,
+        predicted_rps,
+        observed_replicas,
+        previous_cpu,
+        previous_rps,
+        MAX_REPLICAS,
+        MAX_REQUEST_RATE,
+    )
+    action_index, _, _ = agent.act(observation, deterministic=True)
+    desired = int(np.clip(current_replicas + action_index - 1, MIN_REPLICAS, MAX_REPLICAS))
+    policy_action = (
+        "scale_up"
+        if desired > current_replicas
+        else "scale_down"
+        if desired < current_replicas
+        else "hold"
+    )
+    # Keep PPO as the decision maker, but prevent a trained policy from
+    # holding an overloaded deployment when live demand is clearly above the
+    # per-replica operating envelope.
+    demand_floor = min(
+        MAX_REPLICAS,
+        max(MIN_REPLICAS, ceil(current_rate / SCALE_UP_REQUEST_RATE_PER_REPLICA)),
+    )
+    if float(metrics["cpu_percent"]) >= SCALE_UP_CPU_PERCENT:
+        demand_floor = min(MAX_REPLICAS, max(demand_floor, current_replicas + 1))
+    desired = max(desired, demand_floor)
+    action = "scale_up" if desired > current_replicas else "scale_down" if desired < current_replicas else "hold"
+    try:
+        scale_result = scaler.scale(desired)
+        actual_replicas = scale_result.replicas if scale_result.applied else current_replicas
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=f"Kubernetes scaling failed: {exc}") from exc
+    previous_cpu = float(metrics["cpu_percent"])
+    previous_rps = current_rate
+    current_replicas = actual_replicas
+    result = Decision(
+        cpu_percent=previous_cpu,
+        memory_mb=float(metrics["memory_mb"]),
+        request_rate_rps=current_rate,
+        predicted_rps=predicted_rps,
+        prediction_horizon=FORECAST_HORIZON,
+        current_replicas=observed_replicas,
+        recommended_replicas=desired,
+        actual_kubernetes_replicas=actual_replicas,
+        action=action,
+        policy_action=policy_action,
+        scaling_applied=scale_result.applied,
+    )
+    last_decision = result
+    return result

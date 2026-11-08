@@ -1,0 +1,3 @@
+fastapi>=0.110
+psutil>=5.9
+uvicorn>=0.27

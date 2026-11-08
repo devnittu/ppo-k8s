@@ -1,0 +1,2 @@
+target,mae_cpu_percent,rmse_cpu_percent,test_points,train_last_interval,test_first_interval
+cpu_mean,0.22946991942621647,0.28365697789866506,36,107,108

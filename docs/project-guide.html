@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Predictive Kubernetes Autoscaling Using PPO</title>
+<style>
+@page{size:A4;margin:18mm}body{font:10.5pt Arial,sans-serif;color:#172033;line-height:1.45}h1{font-size:28pt;color:#123b66;margin:0 0 6pt}h2{font-size:17pt;color:#145b8d;border-bottom:2px solid #d5e4ef;padding-bottom:4pt;margin-top:22pt}h3{font-size:12pt;color:#174e73;margin-bottom:3pt}p{margin:5pt 0 9pt}code,pre{font-family:Consolas,monospace;background:#f1f5f8}code{padding:1pt 3pt}pre{padding:8pt;border-left:3px solid #4b9ac6;white-space:pre-wrap;font-size:8.5pt}table{width:100%;border-collapse:collapse;margin:8pt 0 12pt}th,td{border:1px solid #c9d6df;padding:5pt;text-align:left;vertical-align:top}th{background:#e8f1f6}.hero{background:#eaf4fb;padding:18pt;border-left:6px solid #247aa8;margin-bottom:16pt}.note{background:#fff7df;border-left:4px solid #e3a72d;padding:8pt;margin:9pt 0}.pagebreak{page-break-before:always}.small{color:#5a6874;font-size:9pt}.flow{font-weight:bold;color:#145b8d;font-size:12pt;text-align:center;padding:8pt;background:#f3f8fb}
+</style>
+</head>
+<body>
+<div class="hero">
+<h1>Predictive Kubernetes Autoscaling Using PPO</h1>
+<p><b>Beginner's setup, operation, architecture, and tuning guide</b></p>
+<p class="small">Live platform: Ubuntu 24.04 WSL2, K3s, containerd, Prometheus, Ridge Regression, and Stable-Baselines3 PPO.</p>
+</div>
+
+<h2>1. What the project does</h2>
+<p>The project predicts future workload and uses a reinforcement-learning policy to decide whether a Kubernetes application should scale up, hold its replica count, or scale down.</p>
+<div class="flow">Workload generator → Demo application → Prometheus → Ridge forecast → PPO action → Kubernetes replicas</div>
+<table><tr><th>Component</th><th>Role</th></tr>
+<tr><td>Demo application</td><td>Receives <code>/work</code> requests and exposes request rate, latency, CPU, memory, and Prometheus metrics.</td></tr>
+<tr><td>Workload generator</td><td>Creates steady, spike, ramp, and periodic traffic.</td></tr>
+<tr><td>Prometheus</td><td>Scrapes application and controller metrics, including per-pod CPU and memory.</td></tr>
+<tr><td>Ridge Regression</td><td>Forecasts future request rate from recent request-rate history.</td></tr>
+<tr><td>PPO</td><td>Chooses <code>scale_up</code>, <code>hold</code>, or <code>scale_down</code>.</td></tr>
+<tr><td>Kubernetes scaler</td><td>Reads and patches the <code>demo-app</code> Deployment replica count.</td></tr>
+<tr><td>Dashboard</td><td>Shows workload, prediction, action, replicas, pod CPU/memory, health, and events.</td></tr></table>
+
+<h2>2. Live URLs</h2>
+<table><tr><th>Purpose</th><th>URL</th></tr>
+<tr><td>Live dashboard</td><td>http://172.21.230.214:30082/</td></tr>
+<tr><td>Prometheus</td><td>http://172.21.230.214:30090/</td></tr>
+<tr><td>Application health</td><td>http://127.0.0.1:18001/health</td></tr>
+<tr><td>Application JSON metrics</td><td>http://127.0.0.1:18001/metrics</td></tr>
+<tr><td>PPO decision</td><td>http://127.0.0.1:18003/decision</td></tr>
+<tr><td>Controller metrics</td><td>http://127.0.0.1:18003/metrics</td></tr></table>
+
+<h2>3. Start and verify the live system</h2>
+<pre>cd /home/itinn/autoscaler-model
+export KUBECONFIG=/home/itinn/.kube/config
+kubectl get nodes
+kubectl -n autoscaling-demo get pods</pre>
+<p>Expected: the K3s node is <code>Ready</code>, and the demo application, controller, dashboard, and Prometheus pods are <code>Running</code>/<code>Ready</code>.</p>
+<pre>kubectl -n autoscaling-demo port-forward svc/dashboard 18002:8002
+kubectl -n autoscaling-demo port-forward svc/demo-app 18001:8001
+kubectl -n autoscaling-demo port-forward svc/ppo-controller 18003:8003
+kubectl -n autoscaling-demo port-forward svc/prometheus 19090:9090</pre>
+<p>The dashboard NodePort normally works directly at port <code>30082</code>. Port-forward commands should run in separate terminals.</p>
+
+<h2>4. What happens behind the scenes</h2>
+<ol>
+<li>The workload generator sends POST requests to the application's <code>/work</code> endpoint.</li>
+<li>The application records recent request timestamps and exposes metrics.</li>
+<li>Prometheus scrapes every application pod and the controller.</li>
+<li>The controller adds the request rate to a bounded history.</li>
+<li>Ridge trains on recent history using six lag values and recursively predicts the configured horizon.</li>
+<li>The controller builds a seven-value PPO observation: CPU, memory, current rate, predicted rate, replicas, CPU delta, and request-rate delta.</li>
+<li>PPO returns an action. Replica limits are enforced before Kubernetes is changed.</li>
+<li>The Kubernetes API patches the Deployment. New pods become Ready and Prometheus discovers them.</li>
+</ol>
+<p>The controller uses <code>MIN_REPLICAS=1</code>, <code>MAX_REPLICAS=3</code>, <code>FORECAST_HORIZON=3</code>, and <code>MAX_REQUEST_RATE=250</code> by default.</p>
+
+<h2>5. Generate workload</h2>
+<pre>PYTHONPATH=. python3 -m autoscaler.live_workload \
+  --target-url http://127.0.0.1:18001 --scenario steady \
+  --rate 10 --duration-seconds 180</pre>
+<pre>PYTHONPATH=. python3 -m autoscaler.live_workload \
+  --target-url http://127.0.0.1:18001 --scenario spike \
+  --duration-seconds 180</pre>
+<pre>PYTHONPATH=. python3 -m autoscaler.live_workload \
+  --target-url http://127.0.0.1:18001 --scenario ramp \
+  --duration-seconds 300</pre>
+<p>Use the dashboard while the command runs. The current endpoint is lightweight, so CPU can remain low even at high request rates; request-rate forecasting and replica decisions are still real.</p>
+
+<div class="pagebreak"></div>
+<h2>6. Understanding the dashboard</h2>
+<table><tr><th>Panel</th><th>Meaning</th></tr>
+<tr><td>Observed request rate</td><td>Recent requests per second measured by the application.</td></tr>
+<tr><td>Predicted workload</td><td>Ridge's predicted request rate at the selected horizon.</td></tr>
+<tr><td>Kubernetes replicas</td><td>Actual replica count returned by the controller/Kubernetes.</td></tr>
+<tr><td>Controller decision</td><td>PPO's chosen action and whether the scale operation was applied.</td></tr>
+<tr><td>Replica resource usage</td><td>Per-pod CPU and memory from Prometheus. Idle pods may correctly show near-zero CPU.</td></tr>
+<tr><td>Workload trend</td><td>Observed and predicted request-rate history collected by the browser.</td></tr>
+<tr><td>Scaling event log</td><td>Recent decisions and replica changes.</td></tr></table>
+
+<h2>7. How to tune the model</h2>
+<h3>Prediction horizon</h3>
+<p><code>FORECAST_HORIZON</code> controls how far ahead Ridge predicts. Use a short horizon for fast workloads and a longer horizon when pods take longer to start. Test 1, 3, 6, and 12 intervals.</p>
+<h3>Ridge model</h3>
+<p><code>FORECAST_LAGS=6</code> controls how much recent history is used and <code>FORECAST_ALPHA=100</code> controls Ridge regularization. On the bundled chronological CPU trace, alpha 100 reduced held-out MAE from about 0.436 to 0.229. Treat that as a dataset-specific result: compare lag values 3, 6, and 12 plus several alpha values on your own traces, and never select a model only because it scales more aggressively.</p>
+<h3>PPO observation scaling</h3>
+<p><code>MAX_REQUEST_RATE</code> must be close to the largest expected request rate. It must match the value used during training and live inference. Poor normalization makes PPO observations inconsistent.</p>
+<h3>Replica bounds</h3>
+<p><code>MIN_REPLICAS</code> and <code>MAX_REPLICAS</code> limit scaling. On a 5 GB WSL machine, keep the first tests at 1–3 replicas, then expand carefully.</p>
+<h3>PPO training</h3>
+<pre>SB3_TIMESTEPS=20000 PYTHONPATH=. python3 -m autoscaler.train_sb3</pre>
+<p>The current policy is trained on a small deterministic trace. For research-quality results, replace that trace with recorded Prometheus workload traces and include realistic pod startup delay, latency, SLO penalties, and workload patterns.</p>
+
+<h2>8. Experiments and measurements</h2>
+<pre>PYTHONPATH=. python3 -m experiments.run_experiments</pre>
+<p>Results are written to <code>results/experiments.csv</code>. The experiment varies workload pattern, horizon, forecast error, and startup delay, and records MAE, RMSE, latency, SLO violations, utilization, replica-hours, and scaling events.</p>
+<div class="note"><b>Important:</b> the experiment script is a controlled simulation. For final research claims, collect cluster measurements from Prometheus and export those measurements separately.</div>
+
+<h2>9. Safe tuning workflow</h2>
+<ol>
+<li>Collect steady, spike, ramp, and periodic traces.</li>
+<li>Measure Ridge MAE/RMSE at multiple horizons.</li>
+<li>Measure actual pod startup time.</li>
+<li>Choose a horizon that covers startup delay without excessive forecast error.</li>
+<li>Retrain PPO with real traces and consistent observation normalization.</li>
+<li>Give SLO violations a larger reward penalty than replica cost.</li>
+<li>Add cooldown/minimum-time-between-scaling to avoid replica oscillation.</li>
+<li>Compare against HPA in an isolated run; never run HPA and PPO on the same Deployment simultaneously.</li>
+</ol>
+
+<h2>10. Key source files</h2>
+<table><tr><th>File</th><th>Purpose</th></tr>
+<tr><td><code>application/scaling_api.py</code></td><td>Demo application and metrics.</td></tr>
+<tr><td><code>autoscaler/controller.py</code></td><td>Live Ridge + PPO control loop.</td></tr>
+<tr><td><code>autoscaler/forecast_model.py</code></td><td>Ridge forecasting implementation.</td></tr>
+<tr><td><code>autoscaler/train_sb3.py</code></td><td>Stable-Baselines3 PPO training.</td></tr>
+<tr><td><code>autoscaler/kubernetes_scaler.py</code></td><td>Kubernetes replica adapter.</td></tr>
+<tr><td><code>autoscaler/live_workload.py</code></td><td>Traffic generator.</td></tr>
+<tr><td><code>deploy/k8s/demo-source.yaml</code></td><td>K3s application, controller, and dashboard.</td></tr>
+<tr><td><code>deploy/k8s/prometheus.yaml</code></td><td>Prometheus and pod discovery.</td></tr></table>
+
+<p class="small">Generated for the Predictive Kubernetes Autoscaling Using PPO project. Keep the Kubernetes controller and HPA mutually exclusive.</p>
+</body>
+</html>

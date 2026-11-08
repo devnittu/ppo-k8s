@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Predictive Autoscaling</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+    :root { --ink:#17211b; --muted:#6d766f; --paper:#f5f3ed; --panel:#fffdf8; --line:#dfe3d8; --green:#237a57; --lime:#b8d85a; --orange:#e87942; --blue:#3977a9; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:radial-gradient(circle at 90% 0%, #dce8c5 0, transparent 34%), var(--paper); font-family:'DM Sans', sans-serif; }
+    header { max-width:1180px; margin:auto; padding:34px 28px 20px; display:flex; justify-content:space-between; align-items:end; gap:24px; }
+    h1,h2,h3 { font-family:'Space Grotesk', sans-serif; margin:0; letter-spacing:0; }
+    h1 { font-size:clamp(2rem,4vw,4.2rem); line-height:.98; max-width:650px; }
+    .kicker { color:var(--green); font-size:.75rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; margin-bottom:13px; }
+    .status { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:.9rem; white-space:nowrap; }
+    .dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 5px #d8e8d8; }
+    main { max-width:1180px; margin:auto; padding:12px 28px 46px; }
+    .toolbar { display:flex; align-items:center; gap:12px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:16px 0; margin-bottom:24px; }
+    label { color:var(--muted); font-size:.85rem; }
+    select,input,button { height:40px; border:1px solid var(--line); background:var(--panel); border-radius:5px; padding:0 12px; color:var(--ink); font:inherit; }
+    button { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700; cursor:pointer; }
+    button:hover { background:var(--green); }
+    .grid { display:grid; grid-template-columns:1.55fr .85fr; gap:18px; }
+    .panel { background:rgba(255,253,248,.88); border:1px solid var(--line); border-radius:8px; padding:22px; box-shadow:0 12px 30px rgba(28,45,33,.05); }
+    .panel h2 { font-size:1.15rem; margin-bottom:5px; }
+    .sub { color:var(--muted); font-size:.88rem; margin:0 0 18px; }
+    .chart-wrap { height:300px; position:relative; }
+    svg { width:100%; height:100%; overflow:visible; }
+    .axis { stroke:var(--line); stroke-width:1; }
+    .forecast-line { fill:none; stroke:var(--green); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+    .capacity-line { fill:none; stroke:var(--orange); stroke-width:2; stroke-dasharray:6 6; }
+    .forecast-dot { fill:var(--green); stroke:var(--panel); stroke-width:2; }
+    .metric-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:14px; }
+    .metric { padding:13px; background:#f0f3e8; border-radius:5px; }
+    .metric strong { display:block; font-family:'Space Grotesk'; font-size:1.45rem; }
+    .metric span { color:var(--muted); font-size:.76rem; }
+    .plan { grid-column:1 / -1; }
+    table { width:100%; border-collapse:collapse; font-size:.85rem; }
+    th { text-align:left; color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; padding:9px 8px; border-bottom:1px solid var(--line); }
+    td { padding:11px 8px; border-bottom:1px solid #eceee8; }
+    .action { font-weight:700; color:var(--green); }
+    .action.scale_up { color:var(--orange); }
+    .legend { display:flex; gap:18px; color:var(--muted); font-size:.8rem; margin-top:8px; }
+    .legend i { display:inline-block; width:24px; border-top:3px solid var(--green); margin:0 5px 3px 0; }
+    .legend .capacity i { border-top:2px dashed var(--orange); }
+    .error { color:#a33d2d; padding:14px 0; }
+    @media (max-width:760px) { header { display:block; } .status { margin-top:20px; } .grid { grid-template-columns:1fr; } .toolbar { flex-wrap:wrap; } .plan { overflow:auto; } table { min-width:650px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><div class="kicker">Decision support / autoscaling</div><h1>See demand before it becomes an incident.</h1></div>
+    <div class="status"><span class="dot"></span><span id="status">Model ready</span></div>
+  </header>
+  <main>
+    <div class="toolbar">
+      <label for="scenario">Workload</label><select id="scenario"><option>alibaba_cpu</option></select>
+      <label for="horizon">Future horizon</label><input id="horizon" type="number" min="1" max="60" value="12"><span style="color:var(--muted);font-size:.85rem">steps x 5 seconds</span>
+      <button id="refresh">Generate plan</button>
+    </div>
+    <div id="error" class="error" hidden></div>
+    <section class="grid">
+      <article class="panel"><h2>Predicted request demand</h2><p class="sub">Recursive forecast from the latest completed workload history.</p><div class="chart-wrap"><svg id="chart" viewBox="0 0 800 300" role="img" aria-label="Forecast demand chart"></svg></div><div class="legend"><span><i></i> forecast RPS</span><span class="capacity"><i></i> current capacity</span></div></article>
+      <article class="panel"><h2>Decision snapshot</h2><p class="sub">The controller moves at most one replica per interval.</p><div class="metric-grid"><div class="metric"><strong id="last">--</strong><span>last observed RPS</span></div><div class="metric"><strong id="peak">--</strong><span>peak forecast RPS</span></div><div class="metric"><strong id="replicas">--</strong><span>peak planned replicas</span></div><div class="metric"><strong id="overload">--</strong><span>risk intervals</span></div></div></article>
+      <article class="panel plan"><h2>Scaling plan</h2><p class="sub">A transparent plan for the next horizon, including estimated capacity risk.</p><table><thead><tr><th>Time</th><th>Forecast</th><th>Capacity</th><th>Desired</th><th>Recommended</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></article>
+    </section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    function linePath(points) { return points.map((p, i) => `${i ? 'L' : 'M'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' '); }
+    function renderChart(data) {
+      const svg = $('chart'); const width = 800, height = 300, pad = 30;
+      const max = Math.max(...data.plan.map(x => Math.max(x.predicted_cpu_percent, x.capacity_cpu_percent)), 1) * 1.12;
+      const x = step => pad + (step - 1) / Math.max(data.horizon_steps - 1, 1) * (width - pad * 2);
+      const y = value => height - pad - value / max * (height - pad * 2);
+      const forecastPoints = data.forecast.map(item => [x(item.step), y(item.predicted_cpu_percent)]);
+      const capacityPoints = data.plan.map(item => [x(item.step), y(item.capacity_cpu_percent)]);
+      svg.innerHTML = `<line class="axis" x1="${pad}" y1="${height-pad}" x2="${width-pad}" y2="${height-pad}"/><path class="capacity-line" d="${linePath(capacityPoints)}"/><path class="forecast-line" d="${linePath(forecastPoints)}"/>` + forecastPoints.map(p => `<circle class="forecast-dot" cx="${p[0]}" cy="${p[1]}" r="4"/>`).join('');
+    }
+    function render(data) {
+      $('last').textContent = `${data.last_observed_cpu_percent}% CPU`; $('peak').textContent = `${data.peak_predicted_cpu_percent}% CPU`; $('replicas').textContent = data.peak_recommended_replicas; $('overload').textContent = `${data.overload_intervals} / ${data.horizon_steps}`;
+      $('rows').innerHTML = data.plan.map(row => `<tr><td>+${row.seconds_from_now}s</td><td>${row.predicted_cpu_percent}%</td><td>${row.capacity_cpu_percent}%</td><td>${row.desired_replicas}</td><td>${row.recommended_replicas}</td><td class="action ${row.action}">${row.action.replace('_',' ')}</td></tr>`).join('');
+      renderChart(data); $('status').textContent = `${data.scenario} model / ${data.horizon_seconds}s horizon`;
+    }
+    async function load() { $('error').hidden = true; $('status').textContent = 'Calculating plan...'; try { const scenario = $('scenario').value; const horizon = Math.min(60, Math.max(1, Number($('horizon').value) || 12)); const response = await fetch(`/api/forecast?scenario=${encodeURIComponent(scenario)}&horizon=${horizon}`); if (!response.ok) throw new Error(await response.text()); render(await response.json()); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; $('status').textContent = 'Unavailable'; } }
+    $('refresh').addEventListener('click', load); load();
+  </script>
+</body>
+</html>
