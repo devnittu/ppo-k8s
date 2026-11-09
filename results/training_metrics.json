@@ -1,19 +1,8 @@
 {
-  "dataset": "C:\\Users\\itinn\\Desktop\\predictive-autoscaling-mini-project\\data\\autoscaling_timeseries.csv",
-  "forecast": {
-    "train_points": 108,
-    "test_points": 36,
-    "target": "cpu_mean",
-    "mae_cpu_percent": 0.20359790988261073,
-    "rmse_cpu_percent": 0.2870887837759895
-  },
-  "ppo": {
-    "train_epochs": 80,
-    "train_points": 108,
-    "test_points": 36,
-    "train_reward": -10.529999999999998,
-    "test_reward": -2.9100000000000006,
-    "last_policy_loss": -8.003321947884039e-05,
-    "last_value_loss": 0.8019097323282784
-  }
+  "timesteps": 15000,
+  "eval_episode_reward": -477.22,
+  "slo_violations": 48,
+  "slo_violation_rate": 0.2,
+  "scaling_events": 0,
+  "model_path": "/home/itinn/autoscaler-model/results/ppo_sb3.zip"
 }

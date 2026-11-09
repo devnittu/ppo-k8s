@@ -1,5 +1,31 @@
 # Predictive Kubernetes Autoscaling Using PPO
 
+## What this project does
+
+This is a live research demonstration, not only a forecasting notebook. Real
+HTTP traffic is sent to a FastAPI application, Prometheus collects metrics,
+Ridge Regression forecasts future request rate, and Stable-Baselines3 PPO
+proposes a Kubernetes scaling action. The controller applies bounded changes
+to a real K3s Deployment, while the dashboard displays measured results.
+
+```text
+workload -> application -> Prometheus -> Ridge forecast -> PPO
+                                                     |
+                                                     v
+                                      Kubernetes Deployment replicas
+                                                     |
+                                                     v
+                                               live dashboard
+```
+
+The integrated objectives are real application traffic and metrics,
+configurable forecasting, PPO training and persistence, actual K3s scaling,
+four workload patterns, HPA/PPO research comparisons, CSV exports, a live
+dashboard, reproducible tests, and one-command startup. PPO remains the
+policy; a demand/CPU safety floor prevents an unsafe scale-down when the
+measured service still needs capacity. The API exposes both the raw
+`policy_action` and protected applied `action`.
+
 This repository contains the integrated research demo:
 
 ```text
@@ -39,6 +65,18 @@ latency proxies, SLO violations, utilization, replica-hours, and scaling
 events for all four deterministic workload patterns while varying horizon,
 forecast error, and startup delay. It is a controlled simulator experiment;
 cluster measurements must be collected from Prometheus for a deployment run.
+
+The complete research pipeline is also available as:
+
+```bash
+bash scripts/run_pipeline.sh
+```
+
+It generates the canonical workload, evaluates Ridge forecasts, runs the
+scaling simulation, trains PPO, studies forecast horizons and startup delays,
+and compares HPA-style reactive scaling with PPO variants. Outputs are saved
+under `results/`. These are controlled simulations; Kubernetes measurements
+must be collected from Prometheus during a live deployment.
 
 ## Local working demonstration
 
@@ -90,6 +128,11 @@ Press `Ctrl+C` to stop it. To start traffic at the same time:
 WORKLOAD=spike bash scripts/start_demo.sh
 WORKLOAD=steady WORKLOAD_RATE=20 bash scripts/start_demo.sh
 ```
+
+This launcher is the recommended entry point. It expects an already working
+K3s cluster and user kubeconfig; it does not install Docker Desktop, K3s, or
+cluster software. It deploys source ConfigMaps, waits for HTTP readiness
+probes, starts resilient port-forwards, and checks all four services.
 
 The launcher writes temporary logs to `.demo-logs/`. It does not delete
 Kubernetes resources when stopped; run it again to reconnect.
@@ -193,3 +236,85 @@ latency, request rate, and pod count are measured from the running pods; they
 are not hardcoded dashboard values. Kubernetes readiness probes keep Services
 from routing traffic to containers while their startup dependencies are still
 installing.
+
+## Beginner operation guide
+
+1. Verify K3s access:
+
+   ```bash
+   export KUBECONFIG="$HOME/.kube/config"
+   kubectl get nodes
+   kubectl top nodes
+   ```
+
+2. Start the integrated stack:
+
+   ```bash
+   cd /home/itinn/autoscaler-model
+   bash scripts/start_demo.sh
+   ```
+
+3. Open `http://172.21.230.214:30082/`.
+
+4. Choose Stable, Spike, Gradual increase, or Periodic in **Workload
+   controls**. For the first demonstration use 50 RPS, 25 ms CPU work, and
+   60 seconds, then click **Start workload**.
+
+5. Verify the actual Kubernetes result independently:
+
+   ```bash
+   kubectl -n autoscaling-demo get deployment demo-app -w
+   kubectl -n autoscaling-demo get pods -l app=demo-app -w
+   curl http://127.0.0.1:18002/api/state
+   ```
+
+6. Click **Stop workload**. The controller should return to the minimum
+   replica count after demand falls.
+
+Important endpoints:
+
+| Component | URL |
+|---|---|
+| Dashboard | `http://172.21.230.214:30082/` |
+| Combined state | `http://127.0.0.1:18002/api/state` |
+| Application health | `http://127.0.0.1:18001/health` |
+| PPO decision | `http://127.0.0.1:18003/decision` |
+| PPO health | `http://127.0.0.1:18003/health` |
+| Prometheus | `http://172.21.230.214:30090/` |
+
+## Tuning
+
+Tune Ridge only against a chronological held-out trace. Compare
+`FORECAST_ALPHA`, `FORECAST_LAGS`, `FORECAST_WINDOW`, and
+`FORECAST_HORIZON`; never randomly shuffle a time series or use future values
+when constructing earlier features.
+
+The PPO observation contains normalized CPU, memory, current request rate,
+predicted request rate, replica count, CPU delta, and request-rate delta. The
+live artifact is `results/ppo_sb3.zip`. Retrain it with:
+
+```bash
+PYTHONPATH=. ~/autoscaler-venv/bin/python -m autoscaler.train_sb3
+bash scripts/deploy_k3s.sh
+```
+
+Default live replica bounds are one to three. The safety floor uses
+`SCALE_UP_REQUEST_RATE_PER_REPLICA=45` and `SCALE_UP_CPU_PERCENT=70`.
+`SCALE_DOWN_IDLE_RPS=1` releases one replica per controller cycle when the
+measured and forecast demand are idle.
+
+## Troubleshooting
+
+```bash
+kubectl -n autoscaling-demo get pods
+kubectl -n autoscaling-demo get endpointslice
+tail -f .demo-logs/dashboard.log
+tail -f .demo-logs/ppo-controller.log
+```
+
+If a workload configured for 50 RPS produces less traffic, use the dashboard
+or `autoscaler.live_workload`; both use concurrent requests. Confirm the real
+rate with `curl http://127.0.0.1:18001/metrics`. If PPO proposes a scale-down
+during sustained demand, inspect both `policy_action` (raw PPO) and `action`
+(protected result) in `/api/state`. Never run HPA and the PPO controller
+against the same Deployment simultaneously.

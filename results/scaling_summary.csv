@@ -1,0 +1,9 @@
+scenario,policy,test_intervals,mean_active_replicas,replica_intervals,scale_up_actions,scale_down_actions,overload_intervals,overload_duration_seconds,sum_overload_rps_intervals,estimated_excess_requests,max_overload_rps,overload_episodes,mean_overload_recovery_seconds,mean_estimated_utilization
+periodic,predictive,120,1.717,206,3,2,5,25,26.91,134.55,19.72,3,8.333,0.798
+periodic,reactive,120,1.717,206,3,2,5,25,33.77,168.85,19.72,3,8.333,0.799
+ramp,predictive,120,3.475,417,3,0,5,25,152.19,760.95,102.08,3,8.333,0.893
+ramp,reactive,120,3.442,413,6,3,8,40,158.5,792.5,102.08,5,8.0,0.901
+spike,predictive,120,1.575,189,3,3,4,20,375.59,1877.95,141.79,1,20.0,0.871
+spike,reactive,120,1.575,189,3,3,4,20,375.59,1877.95,141.79,1,20.0,0.871
+steady,predictive,120,1.0,120,0,0,0,0,0.0,0.0,0.0,0,,0.833
+steady,reactive,120,1.0,120,0,0,0,0,0.0,0.0,0.0,0,,0.833

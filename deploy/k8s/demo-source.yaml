@@ -135,12 +135,15 @@ spec:
           volumeMounts:
             - {name: autoscaler, mountPath: /app/autoscaler}
             - {name: web, mountPath: /app/web}
+            - {name: model, mountPath: /app/results}
           ports: [{containerPort: 8002}]
       volumes:
         - name: autoscaler
           configMap: {name: autoscaler-source}
         - name: web
           configMap: {name: web-source}
+        - name: model
+          configMap: {name: autoscaler-model}
 ---
 apiVersion: v1
 kind: Service
