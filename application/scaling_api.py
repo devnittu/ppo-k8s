@@ -79,12 +79,17 @@ def configure_workload(config: WorkloadConfig) -> dict[str, float]:
 def work() -> dict[str, object]:
     global request_count
     started = monotonic()
-    # Use actual sleep instead of busy-wait spin loop to avoid inflating CPU and latency
+    # Perform bounded CPU computation so actual resources are consumed
+    # while keeping per-request latency within budget (e.g. <20ms at 5ms work)
     if cpu_work_ms > 0:
-        time.sleep(cpu_work_ms / 1000.0)
+        deadline = started + (cpu_work_ms / 1000.0)
+        val = 1.0
+        while monotonic() < deadline:
+            for _ in range(250):
+                val = (val * 1.000001 + 1.0) % 1000000.0
     request_count += 1
     request_times.append(started)
-    elapsed = (monotonic() - started) * 1000
+    elapsed = (monotonic() - started) * 1000.0
     latencies_ms.append(elapsed)
     return {"status": "processed", "cpu_work_ms": str(cpu_work_ms)}
 

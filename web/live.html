@@ -517,6 +517,7 @@ function renderPods(replicas) {
       </div>
       <div class="metric-row"><span class="metric-label">CPU</span><span><strong>${cpuPct}%</strong></span></div>
       <div class="gauge-wrap"><div class="gauge-track"><div class="gauge-fill ${cpuClass}" style="width:${cpuPct}%"></div></div></div>
+      <div class="metric-row"><span class="metric-label">Load</span><span><strong>${num(p.request_rate_rps || 0, 1)} RPS</strong></span></div>
       <div class="metric-row"><span class="metric-label">Memory</span><span><strong>${num(mem, 1)} MB</strong></span></div>
     </div>`;
   }).join('');
@@ -636,12 +637,12 @@ async function poll() {
     const wl = data.workload || {};
     const reps = data.replicas || [];
 
-    // KPIs
-    const rps = Number(t.request_rate_rps || 0);
+    // KPIs: Use cluster-wide sum from controller so observed RPS aligns with total forecast
+    const rps = Number(c.request_rate_rps !== undefined ? c.request_rate_rps : (t.request_rate_rps || 0));
     const forecast = Number(c.predicted_rps || 0);
     const latMs = Number(t.latency_ms || 0);
-    const pods = Number(c.actual_kubernetes_replicas || 0);
-    const cpu = Number(t.cpu_percent || c.cpu_percent || 0);
+    const pods = Number(c.actual_kubernetes_replicas || c.current_replicas || (reps.length ? reps.length : 1));
+    const cpu = Number(c.cpu_percent !== undefined ? c.cpu_percent : (t.cpu_percent || 0));
 
     setText('kpi-rate', rps.toFixed(1));
     setText('kpi-forecast', forecast.toFixed(1));

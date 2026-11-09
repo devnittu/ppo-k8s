@@ -112,13 +112,16 @@ def _prometheus_value(query: str) -> float:
 
 def fetch_metrics() -> dict[str, float]:
     if PROMETHEUS_URL:
-        return {
-            # Use avg() for CPU so that adding replicas distributes load visibly.
-            # max() would keep the metric high even when most pods are idle.
-            "cpu_percent": _prometheus_value("avg(autoscaler_process_cpu_percent)"),
-            "memory_mb": _prometheus_value("max(autoscaler_process_memory_mb)"),
-            "request_rate_rps": _prometheus_value("sum(autoscaler_request_rate_rps)"),
-        }
+        try:
+            return {
+                # Use avg() for CPU so that adding replicas distributes load visibly.
+                # max() would keep the metric high even when most pods are idle.
+                "cpu_percent": _prometheus_value("avg(autoscaler_process_cpu_percent)"),
+                "memory_mb": _prometheus_value("max(autoscaler_process_memory_mb)"),
+                "request_rate_rps": _prometheus_value("sum(autoscaler_request_rate_rps)"),
+            }
+        except Exception:
+            pass  # Fallback to direct application endpoint if Prometheus is warming up
     response = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=2)
     response.raise_for_status()
     return response.json()
@@ -202,11 +205,24 @@ def decision() -> Decision:
         MAX_REPLICAS,
         max(MIN_REPLICAS, ceil(current_rate / SCALE_UP_REQUEST_RATE_PER_REPLICA)),
     )
+    cpu_triggered = False
     if cpu_val >= SCALE_UP_CPU_PERCENT:
         demand_floor = min(MAX_REPLICAS, max(demand_floor, current_replicas + 1))
+        cpu_triggered = True
     desired = max(desired, demand_floor)
     action = "scale_up" if desired > current_replicas else "scale_down" if desired < current_replicas else "hold"
-    reason = f"PPO policy_action={policy_action} (observed={current_rate:.1f} RPS, predicted={predicted_rps:.1f} RPS)"
+
+    if action == "scale_up":
+        if policy_action == "scale_up":
+            reason = f"PPO Forecast Model: traffic surge predicted ({predicted_rps:.1f} RPS) -> Scale to {desired} pods"
+        elif cpu_triggered:
+            reason = f"Safety CPU threshold breached: avg CPU ({cpu_val:.1f}%) >= {SCALE_UP_CPU_PERCENT:.0f}% -> Scale to {desired} pods"
+        else:
+            reason = f"Demand floor triggered: rate ({current_rate:.1f} RPS) requires {desired} pods (capacity: {SCALE_UP_REQUEST_RATE_PER_REPLICA:.0f} RPS/pod)"
+    elif action == "scale_down":
+        reason = f"PPO Policy: Demand reduced (Current: {current_rate:.1f} RPS, Forecast: {predicted_rps:.1f} RPS) -> Scale down to {desired} pods"
+    else:
+        reason = f"Steady: {observed_replicas} pods adequate (Current: {current_rate:.1f} RPS, Forecast: {predicted_rps:.1f} RPS, CPU: {cpu_val:.1f}%)"
 
     # Apply scaling cooldown to prevent oscillation
     now_time = _time.monotonic()
@@ -215,7 +231,7 @@ def decision() -> Decision:
         # Override scale action with hold during cooldown period
         action = "hold"
         desired = observed_replicas
-        reason += f" [COOLDOWN: {cooldown_remaining:.0f}s remaining]"
+        reason = f"Scaling Cooldown active ({cooldown_remaining:.0f}s left) -> Holding {observed_replicas} pods to prevent oscillation"
 
     try:
         scale_result = scaler.scale(desired)

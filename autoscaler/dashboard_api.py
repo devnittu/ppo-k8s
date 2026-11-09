@@ -181,6 +181,7 @@ def _pod_metrics() -> list[dict[str, object]]:
     for metric, field, divisor in (
         ("autoscaler_process_cpu_percent", "cpu_percent", 1.0),
         ("autoscaler_process_memory_mb", "memory_mb", 1.0),
+        ("autoscaler_request_rate_rps", "request_rate_rps", 1.0),
     ):
         try:
             response = requests.get(
