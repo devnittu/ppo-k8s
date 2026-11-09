@@ -567,7 +567,7 @@ def work() -> dict[str, object]:
 
 
 @app.get("/metrics")
-async def metrics() -> dict[str, float | int]:
+async def metrics() -> dict[str, object]:
     now = monotonic()
     _trim(now)
     recent = list(latencies_ms)
