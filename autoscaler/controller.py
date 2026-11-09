@@ -97,7 +97,7 @@ def _prometheus_value(query: str) -> float:
     response = requests.get(
         f"{PROMETHEUS_URL.rstrip('/')}/api/v1/query",
         params={"query": query},
-        timeout=2,
+        timeout=4,
     )
     response.raise_for_status()
     payload = response.json()
@@ -122,7 +122,7 @@ def fetch_metrics() -> dict[str, float]:
             }
         except Exception:
             pass  # Fallback to direct application endpoint if Prometheus is warming up
-    response = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=2)
+    response = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=5)
     response.raise_for_status()
     return response.json()
 

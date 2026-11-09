@@ -64,12 +64,12 @@ class WorkloadConfig(BaseModel):
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @app.post("/config/workload")
-def configure_workload(config: WorkloadConfig) -> dict[str, float]:
+async def configure_workload(config: WorkloadConfig) -> dict[str, float]:
     global cpu_work_ms
     cpu_work_ms = config.cpu_work_ms
     return {"cpu_work_ms": cpu_work_ms}
@@ -95,7 +95,7 @@ def work() -> dict[str, object]:
 
 
 @app.get("/metrics")
-def metrics() -> dict[str, float | int]:
+async def metrics() -> dict[str, float | int]:
     now = monotonic()
     _trim(now)
     recent = list(latencies_ms)
@@ -113,8 +113,8 @@ def metrics() -> dict[str, float | int]:
 
 
 @app.get("/metrics/prometheus")
-def prometheus_metrics() -> Response:
-    values = metrics()
+async def prometheus_metrics() -> Response:
+    values = await metrics()
     body = "\n".join(
         [
             "# HELP autoscaler_requests_total Total work requests.",

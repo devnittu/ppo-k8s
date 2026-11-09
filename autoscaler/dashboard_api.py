@@ -216,7 +216,7 @@ def dashboard() -> FileResponse:
 @app.get("/api/state")
 def state() -> dict[str, object]:
     try:
-        target = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=2)
+        target = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=5)
         target.raise_for_status()
         decision = requests.get(
             f"{CONTROLLER_URL.rstrip('/')}/decision",
