@@ -9,7 +9,7 @@ from typing import Literal
 
 import numpy as np
 import requests
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from autoscaler.forecast_model import ForecastModel, LAGS
@@ -38,7 +38,7 @@ _last_scale_time: float = 0.0
 # Decision history ring buffer for the /history endpoint
 _scale_decision_history: deque = deque(maxlen=50)
 
-app = FastAPI(title="Ridge + PPO Kubernetes Controller", version="2.0.0")
+app = FastAPI(title="Ridge + PPO Kubernetes Controller", version="2.5.0")
 current_replicas = MIN_REPLICAS
 previous_cpu = 0.0
 previous_rps = 0.0
@@ -63,6 +63,14 @@ class Decision(BaseModel):
     policy_reason: str = ""
     scale_cooldown_remaining: float = 0.0
     decision_history: list = []
+    # Horizon Intelligence Fields
+    predicted_trajectory: list[float] = []
+    predicted_lower_bounds: list[float] = []
+    predicted_upper_bounds: list[float] = []
+    trend: str = "steady"
+    horizon_lead_time_seconds: float = 15.0
+    proactive_scale: bool = False
+    horizon_reasoning: str = ""
 
 
 def load_agent() -> PPOAgent | SB3PPOAgent:
@@ -73,13 +81,26 @@ def load_agent() -> PPOAgent | SB3PPOAgent:
     return PPOAgent.load(MODEL_PATH)
 
 
-def forecast_request_rate(current_rate: float) -> float:
-    """Forecast the next interval once enough live observations exist."""
+def forecast_request_rate(current_rate: float, horizon: int = FORECAST_HORIZON) -> tuple[float, dict[str, object]]:
+    """Forecast the next interval and extract multi-step future trajectory."""
     history = list(demand_history)
     if len(history) < LAGS + 1:
-        return max(0.0, current_rate)
+        traj = [round(max(0.0, current_rate), 2)] * horizon
+        details = {
+            "trajectory": traj,
+            "lower_bounds": [round(max(0.0, current_rate - 2.0), 2)] * horizon,
+            "upper_bounds": [round(current_rate + 2.0, 2)] * horizon,
+            "trend": "steady",
+            "slope": 0.0,
+            "final_predicted_rps": max(0.0, current_rate),
+            "horizon_steps": horizon,
+        }
+        return max(0.0, current_rate), details
+
     model = ForecastModel().fit(np.asarray(history, dtype=float))
-    return float(model.predict(np.asarray(history[-LAGS:], dtype=float), FORECAST_HORIZON)[-1])
+    details = model.predict_detailed(np.asarray(history[-LAGS:], dtype=float), horizon)
+    final_pred = float(details["final_predicted_rps"])
+    return final_pred, details
 
 
 @app.get("/health")
@@ -115,7 +136,6 @@ def fetch_metrics() -> dict[str, float]:
         try:
             return {
                 # Use avg() for CPU so that adding replicas distributes load visibly.
-                # max() would keep the metric high even when most pods are idle.
                 "cpu_percent": _prometheus_value("avg(autoscaler_process_cpu_percent)"),
                 "memory_mb": _prometheus_value("max(autoscaler_process_memory_mb)"),
                 "request_rate_rps": _prometheus_value("sum(autoscaler_request_rate_rps)"),
@@ -137,10 +157,7 @@ def prometheus_metrics() -> Response:
         "# HELP autoscaler_replicas Current deployment replicas.\n"
         "# TYPE autoscaler_replicas gauge\n"
         f"autoscaler_replicas {replicas}\n"
-        "# HELP autoscaler_predicted_rps Forecast request rate.\n"
-        "# TYPE autoscaler_predicted_rps gauge\n"
-        f"autoscaler_predicted_rps {decision.predicted_rps if decision else 0}\n"
-        "# HELP autoscaler_action Scaling action (-1 down, 0 hold, 1 up).\n"
+        "# HELP autoscaler_action Current controller action (1=scale_up, 0=hold, -1=scale_down).\n"
         "# TYPE autoscaler_action gauge\n"
         f"autoscaler_action {action_value}\n"
     )
@@ -154,7 +171,7 @@ def decision_history() -> list[dict]:
 
 
 @app.get("/decision", response_model=Decision)
-def decision() -> Decision:
+def decision(horizon: int = Query(default=FORECAST_HORIZON, ge=1, le=12)) -> Decision:
     global current_replicas, previous_cpu, previous_rps, last_decision, _last_scale_time
     try:
         metrics = fetch_metrics()
@@ -168,7 +185,7 @@ def decision() -> Decision:
         if not np.isfinite(current_rate) or current_rate < 0:
             raise ValueError("request_rate_rps must be finite and non-negative")
         demand_history.append(current_rate)
-        predicted_rps = forecast_request_rate(current_rate)
+        predicted_rps, forecast_info = forecast_request_rate(current_rate, horizon=horizon)
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Application metrics unavailable: {exc}") from exc
     except FileNotFoundError as exc:
@@ -178,6 +195,9 @@ def decision() -> Decision:
 
     observed_replicas = current_replicas
     cpu_val = float(metrics["cpu_percent"])
+    lead_time = horizon * 5.0
+    trend = str(forecast_info.get("trend", "steady"))
+
     observation = make_observation(
         cpu_val,
         float(metrics["memory_mb"]),
@@ -198,9 +218,32 @@ def decision() -> Decision:
         if desired < current_replicas
         else "hold"
     )
-    # Keep PPO as the decision maker, but prevent a trained policy from
-    # holding an overloaded deployment when live demand is clearly above the
-    # per-replica operating envelope.
+
+    # Determine proactive scaling vs reactive demand
+    proactive = (
+        predicted_rps >= SCALE_UP_REQUEST_RATE_PER_REPLICA
+        and current_rate < SCALE_UP_REQUEST_RATE_PER_REPLICA
+    )
+    if proactive:
+        horizon_reasoning = (
+            f"Pre-warm buffer active: Horizon t+{horizon} projects {predicted_rps:.1f} RPS "
+            f"(exceeds {SCALE_UP_REQUEST_RATE_PER_REPLICA:.0f} RPS/pod limit). "
+            f"Scaling initiated {lead_time:.0f}s ahead so containers are Ready before traffic peak."
+        )
+    elif trend in ("surging", "rising"):
+        horizon_reasoning = (
+            f"Traffic momentum detected: {trend.upper()} trend. Projected peak at t+{horizon}: {predicted_rps:.1f} RPS."
+        )
+    elif trend in ("dropping", "declining"):
+        horizon_reasoning = (
+            f"Traffic subsiding: Projected drop to {predicted_rps:.1f} RPS over {lead_time:.0f}s. Preparing scale-down."
+        )
+    else:
+        horizon_reasoning = (
+            f"Stable traffic envelope: Projected {predicted_rps:.1f} RPS matches current {observed_replicas}-pod capacity."
+        )
+
+    # Keep PPO as the decision maker, but enforce demand and CPU safety floors
     demand_floor = min(
         MAX_REPLICAS,
         max(MIN_REPLICAS, ceil(current_rate / SCALE_UP_REQUEST_RATE_PER_REPLICA)),
@@ -209,12 +252,23 @@ def decision() -> Decision:
     if cpu_val >= SCALE_UP_CPU_PERCENT:
         demand_floor = min(MAX_REPLICAS, max(demand_floor, current_replicas + 1))
         cpu_triggered = True
+
+    # If future horizon predicts overload, proactively raise demand floor
+    if proactive:
+        future_floor = min(
+            MAX_REPLICAS,
+            max(MIN_REPLICAS, ceil(predicted_rps / SCALE_UP_REQUEST_RATE_PER_REPLICA)),
+        )
+        demand_floor = max(demand_floor, future_floor)
+
     desired = max(desired, demand_floor)
     action = "scale_up" if desired > current_replicas else "scale_down" if desired < current_replicas else "hold"
 
     if action == "scale_up":
-        if policy_action == "scale_up":
-            reason = f"PPO Forecast Model: traffic surge predicted ({predicted_rps:.1f} RPS) -> Scale to {desired} pods"
+        if proactive:
+            reason = f"🔮 Proactive Horizon Pre-Warm: Surge predicted ({predicted_rps:.1f} RPS at t+{horizon}) -> Scaling to {desired} pods {lead_time:.0f}s early"
+        elif policy_action == "scale_up":
+            reason = f"PPO Policy: traffic surge predicted ({predicted_rps:.1f} RPS) -> Scale to {desired} pods"
         elif cpu_triggered:
             reason = f"Safety CPU threshold breached: avg CPU ({cpu_val:.1f}%) >= {SCALE_UP_CPU_PERCENT:.0f}% -> Scale to {desired} pods"
         else:
@@ -228,7 +282,6 @@ def decision() -> Decision:
     now_time = _time.monotonic()
     cooldown_remaining = max(0.0, SCALE_COOLDOWN_SECONDS - (now_time - _last_scale_time))
     if action != "hold" and cooldown_remaining > 0:
-        # Override scale action with hold during cooldown period
         action = "hold"
         desired = observed_replicas
         reason = f"Scaling Cooldown active ({cooldown_remaining:.0f}s left) -> Holding {observed_replicas} pods to prevent oscillation"
@@ -254,6 +307,9 @@ def decision() -> Decision:
         "predicted_rps": predicted_rps,
         "cpu": cpu_val,
         "reason": reason,
+        "trend": trend,
+        "lead_time": lead_time,
+        "proactive": proactive,
     })
 
     previous_cpu = cpu_val
@@ -264,7 +320,7 @@ def decision() -> Decision:
         memory_mb=float(metrics["memory_mb"]),
         request_rate_rps=current_rate,
         predicted_rps=predicted_rps,
-        prediction_horizon=FORECAST_HORIZON,
+        prediction_horizon=horizon,
         current_replicas=observed_replicas,
         recommended_replicas=desired,
         actual_kubernetes_replicas=actual_replicas,
@@ -274,6 +330,13 @@ def decision() -> Decision:
         policy_reason=reason,
         scale_cooldown_remaining=round(cooldown_remaining, 1),
         decision_history=list(_scale_decision_history)[-15:],
+        predicted_trajectory=forecast_info.get("trajectory", []),
+        predicted_lower_bounds=forecast_info.get("lower_bounds", []),
+        predicted_upper_bounds=forecast_info.get("upper_bounds", []),
+        trend=trend,
+        horizon_lead_time_seconds=lead_time,
+        proactive_scale=proactive,
+        horizon_reasoning=horizon_reasoning,
     )
     last_decision = result
     return result

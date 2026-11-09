@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Optional
 
 import requests
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 TARGET_URL = os.getenv("TARGET_URL", "http://127.0.0.1:8001")
@@ -213,14 +213,19 @@ def dashboard() -> FileResponse:
     return FileResponse(WEB)
 
 
+@app.get("/app")
+def todo_app_redirect():
+    return RedirectResponse(url="http://172.21.230.214:30081/")
+
+
 @app.get("/api/state")
-def state() -> dict[str, object]:
+def state(horizon: int = Query(default=3, ge=1, le=12)) -> dict[str, object]:
     try:
         target = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=5)
         target.raise_for_status()
         decision = requests.get(
             f"{CONTROLLER_URL.rstrip('/')}/decision",
-            params={"mode": current_mode},
+            params={"mode": current_mode, "horizon": horizon},
             timeout=8,
         )
         decision.raise_for_status()
