@@ -282,7 +282,6 @@ def decision(mode: Optional[str] = Query(default=None)) -> Decision:
         if (
             observed_replicas > MIN_REPLICAS
             and current_rate <= SCALE_DOWN_IDLE_RPS
-            and pred_upper <= SCALE_DOWN_IDLE_RPS
         ):
             desired = observed_replicas - 1
         action = "scale_up" if desired > observed_replicas else "scale_down" if desired < observed_replicas else "hold"

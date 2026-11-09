@@ -300,8 +300,8 @@ bash scripts/deploy_k3s.sh
 
 Default live replica bounds are one to three. The safety floor uses
 `SCALE_UP_REQUEST_RATE_PER_REPLICA=45` and `SCALE_UP_CPU_PERCENT=70`.
-`SCALE_DOWN_IDLE_RPS=1` releases one replica per controller cycle when the
-measured and forecast demand are idle.
+`SCALE_DOWN_IDLE_RPS=1` releases one replica per controller cycle when
+measured demand is idle, even if a recursive forecast is still decaying.
 
 ## Troubleshooting
 

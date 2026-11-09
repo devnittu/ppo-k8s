@@ -29,8 +29,8 @@ looking scaling decisions.
 PPO remains the policy source. A demand/CPU floor protects the service if PPO
 proposes a scale-down while measured demand still requires capacity. The
 decision response contains both the raw `policy_action` and protected applied
-`action`. When both measured and forecast demand are idle, an idle-capacity
-guard releases one excess replica per cycle so a PPO hold cannot leave the
+`action`. When measured demand is idle, an idle-capacity guard releases one
+excess replica per cycle so a stale recursive forecast cannot leave the
 service permanently overprovisioned.
 
 ## Deployment modes
