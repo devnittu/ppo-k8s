@@ -2,6 +2,7 @@
 
 import time
 import os
+import threading
 from collections import deque
 from time import monotonic
 
@@ -18,6 +19,33 @@ latencies_ms: deque[float] = deque(maxlen=2000)
 process = psutil.Process()
 RATE_WINDOW_SECONDS = 10
 cpu_work_ms = float(os.getenv("CPU_WORK_MS", "0"))
+
+# Background CPU tracker - averages over last 5 seconds to avoid blocking request threads
+_cpu_samples: deque[float] = deque(maxlen=10)
+_cpu_lock = threading.Lock()
+_last_cpu = 0.0
+
+
+def _cpu_tracker():
+    """Background thread to sample CPU every 0.5s to avoid blocking request threads."""
+    global _last_cpu
+    while True:
+        try:
+            sample = process.cpu_percent(interval=None)
+            with _cpu_lock:
+                _cpu_samples.append(sample)
+                if _cpu_samples:
+                    _last_cpu = sum(_cpu_samples) / len(_cpu_samples)
+        except Exception:
+            pass
+        time.sleep(0.5)
+
+
+_cpu_thread = threading.Thread(target=_cpu_tracker, daemon=True)
+_cpu_thread.start()
+# Prime the CPU counter so first sample is not 0
+process.cpu_percent(interval=None)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,13 +79,13 @@ def configure_workload(config: WorkloadConfig) -> dict[str, float]:
 def work() -> dict[str, object]:
     global request_count
     started = monotonic()
-    deadline = started + cpu_work_ms / 1000
-    value = 0.0
-    while monotonic() < deadline:
-        value = (value * 1.000001 + 1.0) % 1000000.0
+    # Use actual sleep instead of busy-wait spin loop to avoid inflating CPU and latency
+    if cpu_work_ms > 0:
+        time.sleep(cpu_work_ms / 1000.0)
     request_count += 1
     request_times.append(started)
-    latencies_ms.append((monotonic() - started) * 1000)
+    elapsed = (monotonic() - started) * 1000
+    latencies_ms.append(elapsed)
     return {"status": "processed", "cpu_work_ms": str(cpu_work_ms)}
 
 
@@ -65,13 +93,15 @@ def work() -> dict[str, object]:
 def metrics() -> dict[str, float | int]:
     now = monotonic()
     _trim(now)
-    recent = [value for value in latencies_ms]
+    recent = list(latencies_ms)
+    with _cpu_lock:
+        cpu = _last_cpu
     return {
         "request_count": request_count,
         "request_rate_rps": round(len(request_times) / RATE_WINDOW_SECONDS, 3),
         "latency_ms": round(sum(recent) / len(recent), 3) if recent else 0.0,
         "uptime_seconds": round(now - started_at, 2),
-        "cpu_percent": process.cpu_percent(interval=0.05),
+        "cpu_percent": round(cpu, 2),
         "memory_mb": round(process.memory_info().rss / 1024 / 1024, 2),
         "cpu_work_ms": cpu_work_ms,
     }

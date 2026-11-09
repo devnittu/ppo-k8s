@@ -3,94 +3,715 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Predictive Autoscaling | Live Operations</title>
+<title>Predictive K8s Autoscaler | Live Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#0b1220;--panel:#111b2e;--panel-2:#16243b;--line:#263752;--text:#e7eefb;--muted:#91a1bb;--blue:#5aa9ff;--cyan:#59d7d1;--green:#54d38a;--amber:#f4bd63;--red:#ff7f8e}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 85% -10%,#1b3558 0,#0b1220 42%);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
-.shell{max-width:1440px;margin:auto;padding:28px 30px 42px}.topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:25px}
-h1{font-size:clamp(1.55rem,2.4vw,2.15rem);letter-spacing:-.03em;margin:0 0 5px}.subtitle{color:var(--muted);margin:0}.live{display:flex;align-items:center;gap:8px;color:var(--green);font-weight:700;white-space:nowrap}.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px #54d38a22}.dot.error{background:var(--red);box-shadow:0 0 0 5px #ff7f8e22}
-.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}.panel{background:linear-gradient(145deg,#142139e8,#101a2be8);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 28px #00000018}.panel-title{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 0}.panel-title h2{font-size:.82rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:0}.panel-body{padding:18px 20px 20px}
-.kpis{grid-column:span 12;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.kpi{padding:17px 18px;min-height:112px}.kpi-label{color:var(--muted);font-size:.78rem}.kpi-value{font-size:1.75rem;font-weight:750;letter-spacing:-.04em;margin-top:12px}.kpi-meta{font-size:.76rem;color:var(--muted);margin-top:5px}.accent-blue{border-top:3px solid var(--blue)}.accent-cyan{border-top:3px solid var(--cyan)}.accent-green{border-top:3px solid var(--green)}.accent-amber{border-top:3px solid var(--amber)}
-.chart-panel{grid-column:span 8}.chart{height:290px;width:100%;display:block}.chart-legend{display:flex;gap:18px;color:var(--muted);font-size:.78rem;margin-top:4px}.legend{display:flex;align-items:center;gap:7px}.swatch{width:20px;height:3px;border-radius:2px}.observed{background:var(--cyan)}.predicted{background:var(--blue)}
-.decision-panel{grid-column:span 4}.decision{display:flex;align-items:center;gap:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1425}.action{font-size:1.55rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}.action.up{color:var(--green)}.action.down{color:var(--amber)}.action.hold{color:var(--blue)}.arrow{font-size:2rem;color:var(--muted)}.decision p{margin:2px 0;color:var(--muted)}.rows{display:grid;gap:0;margin-top:14px}.row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #26375288}.row:last-child{border-bottom:0}.row span:first-child{color:var(--muted)}.row strong{font-weight:650}
-.health-panel{grid-column:span 4}.health-item{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #26375288}.health-item:last-child{border-bottom:0}.health-state{color:var(--green);font-weight:700}.health-state.warn{color:var(--amber)}.health-state.fail{color:var(--red)}
-.replica-panel{grid-column:span 12}.replica-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.replica-card{border:1px solid var(--line);border-radius:10px;background:#0b1425;padding:14px}.replica-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px}.replica-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.replica-status{color:var(--green);font-size:.75rem;font-weight:700}.meter{height:7px;background:#263752;border-radius:99px;overflow:hidden;margin:6px 0 12px}.meter-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--blue));border-radius:99px;min-width:2px}.replica-stats{display:flex;justify-content:space-between;color:var(--muted);font-size:.8rem}.replica-stats strong{color:var(--text);font-size:.95rem}
-.control-panel{grid-column:span 12}.controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px}.control label{display:block;color:var(--muted);font-size:.78rem;margin-bottom:5px}.control select,.control input{width:125px;background:#0b1425;border:1px solid var(--line);border-radius:7px;color:var(--text);padding:9px}.button{border:0;border-radius:7px;padding:10px 16px;color:#07111d;background:var(--cyan);font-weight:750;cursor:pointer}.button.stop{background:var(--red)}.button:disabled{opacity:.5;cursor:not-allowed}.control-status{color:var(--muted);font-size:.8rem;margin-left:auto}
-.events-panel{grid-column:span 8}.event{display:grid;grid-template-columns:85px 1fr auto;gap:12px;padding:11px 0;border-bottom:1px solid #26375288}.event:last-child{border-bottom:0}.event-time{color:var(--muted);font-variant-numeric:tabular-nums}.event-kind{font-weight:650}.event-detail{color:var(--muted);font-size:.82rem}.badge{border-radius:99px;padding:3px 9px;font-size:.72rem;font-weight:700;background:#5aa9ff1c;color:var(--blue)}.badge.scale{background:#54d38a1c;color:var(--green)}
-.empty{color:var(--muted);padding:20px 0}.footer{color:var(--muted);font-size:.78rem;margin-top:20px;display:flex;justify-content:space-between;gap:12px}.error{color:var(--red)}
-@media(max-width:1050px){.kpis{grid-template-columns:repeat(3,1fr)}.chart-panel,.events-panel{grid-column:span 7}.decision-panel,.health-panel{grid-column:span 5}}
-@media(max-width:700px){.shell{padding:20px 14px}.topbar{display:block}.live{margin-top:15px}.kpis{grid-template-columns:repeat(2,1fr)}.chart-panel,.decision-panel,.health-panel,.events-panel{grid-column:span 12}.chart{height:220px}.event{grid-template-columns:65px 1fr}.event .badge{grid-column:2;justify-self:start}}
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111b2e;--panel-2:#16243b;--line:#263752;--text:#e7eefb;--muted:#91a1bb;--blue:#5aa9ff;--cyan:#59d7d1;--green:#54d38a;--amber:#f4bd63;--red:#ff7f8e;--purple:#a78bfa;--orange:#fb923c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:radial-gradient(circle at 85% -10%,#1b3558 0,#0b1220 42%);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}
+.shell{max-width:1600px;margin:auto;padding:20px 24px 40px}
+.topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+h1{font-size:clamp(1.3rem,2vw,1.8rem);letter-spacing:-.03em;font-weight:800}
+.subtitle{color:var(--muted);font-size:.82rem;margin-top:3px}
+.live{display:flex;align-items:center;gap:8px;color:var(--green);font-weight:700;white-space:nowrap;font-size:.85rem}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #54d38a22;animation:pulse 2s infinite}
+.dot.error{background:var(--red);box-shadow:0 0 0 4px #ff7f8e22;animation:none}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 4px #54d38a22}50%{box-shadow:0 0 0 8px #54d38a11}}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+.panel{background:linear-gradient(145deg,#142139e8,#101a2be8);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.panel-header{display:flex;justify-content:space-between;align-items:center;padding:13px 16px 0}
+.panel-header h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}
+.panel-header .badge{font-size:.7rem;color:var(--muted);background:#1e304a;padding:3px 8px;border-radius:99px}
+.panel-body{padding:13px 16px 15px}
+
+/* KPI Cards */
+.kpis{grid-column:span 12;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.kpi{padding:14px 15px;position:relative;overflow:hidden}
+.kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.kpi.c-cyan::before{background:var(--cyan)}
+.kpi.c-blue::before{background:var(--blue)}
+.kpi.c-green::before{background:var(--green)}
+.kpi.c-amber::before{background:var(--amber)}
+.kpi.c-purple::before{background:var(--purple)}
+.kpi.c-red::before{background:var(--red)}
+.kpi-label{color:var(--muted);font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.kpi-value{font-size:1.6rem;font-weight:800;letter-spacing:-.04em;margin-top:8px;line-height:1}
+.kpi-meta{font-size:.73rem;color:var(--muted);margin-top:5px}
+.kpi-value.slo-ok{color:var(--green)}
+.kpi-value.slo-warn{color:var(--amber)}
+.kpi-value.slo-breach{color:var(--red)}
+
+/* Controls */
+.ctrl-panel{grid-column:span 12}
+.controls{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
+.ctrl label{display:block;color:var(--muted);font-size:.72rem;margin-bottom:3px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.ctrl select,.ctrl input{background:#0b1425;border:1px solid var(--line);border-radius:7px;color:var(--text);padding:7px 10px;font-size:.82rem}
+.ctrl input{width:85px}
+.btn{border:0;border-radius:7px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:.82rem;transition:opacity .15s}
+.btn:hover{opacity:.85}.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.start{background:var(--cyan);color:#07111d}
+.btn.stop{background:var(--red);color:#fff}
+.mode-bar{display:flex;gap:6px;background:#0b1425;padding:3px;border-radius:8px;border:1px solid var(--line)}
+.mode-btn{background:transparent;border:0;color:var(--muted);padding:6px 11px;border-radius:5px;cursor:pointer;font-size:.75rem;font-weight:700;transition:all .2s}
+.mode-btn.active{background:var(--blue);color:#07111d}
+.ctrl-status{color:var(--muted);font-size:.77rem;margin-left:auto;align-self:center}
+
+/* Charts */
+.chart-rps{grid-column:span 8}
+.chart-latency{grid-column:span 4}
+.chart-replicas{grid-column:span 6}
+.chart-cpu{grid-column:span 6}
+.chart-wrap{position:relative;height:220px}
+.chart-wrap canvas{position:absolute;inset:0}
+
+/* Decision Panel */
+.decision-panel{grid-column:span 4}
+.decision-box{display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:#0b1425;margin-bottom:10px}
+.action-label{font-size:1.3rem;font-weight:900;text-transform:uppercase;letter-spacing:.04em}
+.action-label.scale_up{color:var(--green)}
+.action-label.scale_down{color:var(--amber)}
+.action-label.hold{color:var(--blue)}
+.action-arrow{font-size:1.6rem;color:var(--muted)}
+.rows{display:grid;gap:0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #26375244;font-size:.8rem}
+.row:last-child{border-bottom:0}
+.row span:first-child{color:var(--muted)}
+.row strong{font-weight:700;text-align:right;max-width:60%;word-break:break-word}
+.cooldown-bar{height:4px;background:#263752;border-radius:99px;margin-top:8px;overflow:hidden}
+.cooldown-fill{height:100%;background:var(--amber);border-radius:99px;transition:width .5s}
+
+/* Pods */
+.pods-panel{grid-column:span 8}
+.pod-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.pod-card{border:1px solid var(--line);border-radius:9px;background:#0b1425;padding:11px 13px}
+.pod-head{display:flex;justify-content:space-between;margin-bottom:8px}
+.pod-name{font-weight:700;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%}
+.pod-status{font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:99px;background:#54d38a1a;color:var(--green)}
+.pod-status.terminating{background:#ff7f8e1a;color:var(--red)}
+.metric-row{display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:4px}
+.metric-label{color:var(--muted)}
+.gauge-wrap{margin:4px 0 6px}
+.gauge-track{height:5px;background:#263752;border-radius:99px;overflow:hidden}
+.gauge-fill{height:100%;border-radius:99px;transition:width .3s}
+.gauge-fill.low{background:var(--green)}
+.gauge-fill.med{background:var(--amber)}
+.gauge-fill.high{background:var(--red)}
+
+/* Event log */
+.events-panel{grid-column:span 12}
+.event-timeline{display:flex;flex-direction:column;gap:0}
+.event-row{display:grid;grid-template-columns:90px 70px 1fr auto;gap:10px;padding:8px 0;border-bottom:1px solid #26375233;font-size:.79rem;align-items:start}
+.event-row:last-child{border-bottom:0}
+.ev-time{color:var(--muted);font-variant-numeric:tabular-nums}
+.ev-badge{font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:99px;text-align:center}
+.ev-badge.scale_up{background:#54d38a1a;color:var(--green)}
+.ev-badge.scale_down{background:#f4bd631a;color:var(--amber)}
+.ev-badge.hold{background:#5aa9ff1a;color:var(--blue)}
+.ev-reason{color:var(--muted);font-size:.77rem;line-height:1.4}
+.ev-pods{color:var(--text);font-weight:700;white-space:nowrap}
+
+/* Health */
+.health-panel{grid-column:span 4}
+.health-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #26375244;font-size:.8rem}
+.health-item:last-child{border-bottom:0}
+.h-ok{color:var(--green);font-weight:700}
+.h-warn{color:var(--amber);font-weight:700}
+.h-fail{color:var(--red);font-weight:700}
+
+/* kubectl panel */
+.kubectl-panel{grid-column:span 8}
+.cmd-tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+.cmd-tab{background:#0b1425;border:1px solid var(--line);border-radius:5px;padding:4px 10px;color:var(--muted);font-size:.72rem;cursor:pointer;font-weight:600}
+.cmd-tab.active{background:var(--blue);color:#07111d;border-color:var(--blue)}
+.cmd-block{display:none;flex-direction:column;gap:6px}
+.cmd-block.active{display:flex}
+.cmd-item{background:#0a1120;border:1px solid #263752;border-radius:6px;padding:8px 11px;font-family:'Cascadia Code','Fira Code',monospace;font-size:.75rem;color:var(--cyan);position:relative;cursor:pointer}
+.cmd-item:hover{border-color:var(--blue)}
+.cmd-label{color:var(--muted);font-family:inherit;font-size:.68rem;margin-bottom:3px}
+.cmd-copy{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:#1e304a;border:0;color:var(--muted);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:.68rem}
+.cmd-copy:hover{color:var(--text)}
+
+/* Comparison table */
+.table-panel{grid-column:span 12}
+.comp-table{width:100%;border-collapse:collapse;font-size:.8rem}
+.comp-table th{color:var(--muted);font-weight:700;padding:8px 11px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.comp-table td{padding:8px 11px;border-bottom:1px solid #26375244}
+.comp-table tr:hover td{background:#16243b66}
+
+.footer{color:var(--muted);font-size:.74rem;margin-top:16px;display:flex;justify-content:space-between;gap:12px}
+.err{color:var(--red)}
+.empty{color:var(--muted);padding:12px 0;font-size:.82rem}
+
+@media(max-width:1050px){.kpis{grid-template-columns:repeat(3,1fr)}.chart-rps,.pods-panel{grid-column:span 12}.chart-latency,.chart-replicas,.chart-cpu{grid-column:span 12}.decision-panel,.health-panel,.kubectl-panel{grid-column:span 12}.events-panel{grid-column:span 12}}
+@media(max-width:650px){.kpis{grid-template-columns:repeat(2,1fr)}.shell{padding:12px 10px}}
 </style>
 </head>
 <body>
 <div class="shell">
   <header class="topbar">
-    <div><h1>Predictive autoscaling</h1><p class="subtitle">Ridge Regression forecast → PPO policy → Kubernetes replicas</p></div>
-    <div class="live"><span id="status-dot" class="dot"></span><span id="status">Connecting…</span></div>
-  </header>
-  <section class="grid">
-    <div class="kpis">
-      <article class="panel kpi accent-cyan"><div class="kpi-label">Observed request rate</div><div id="rate" class="kpi-value">—</div><div class="kpi-meta">requests per second</div></article>
-      <article class="panel kpi accent-blue"><div class="kpi-label">Predicted workload</div><div id="forecast" class="kpi-value">—</div><div id="horizon" class="kpi-meta">forecast horizon —</div></article>
-      <article class="panel kpi accent-green"><div class="kpi-label">Kubernetes replicas</div><div id="replicas" class="kpi-value">—</div><div id="replica-target" class="kpi-meta">controller target —</div></article>
-      <article class="panel kpi accent-amber"><div class="kpi-label">Average latency</div><div id="latency" class="kpi-value">—</div><div class="kpi-meta">application response time</div></article>
-      <article class="panel kpi"><div class="kpi-label">CPU utilization</div><div id="cpu" class="kpi-value">—</div><div class="kpi-meta">application process</div></article>
-      <article class="panel kpi"><div class="kpi-label">Memory resident</div><div id="memory" class="kpi-value">—</div><div id="uptime" class="kpi-meta">uptime —</div></article>
+    <div>
+      <h1>Predictive Kubernetes Autoscaling</h1>
+      <p class="subtitle">Ridge Workload Forecast &rarr; PPO Policy &rarr; Kubernetes Replicas (with HPA Comparison)</p>
     </div>
-    <article class="panel control-panel"><div class="panel-title"><h2>Workload controls</h2><span id="workload-status" class="kpi-meta">Idle</span></div><div class="panel-body"><div class="controls"><div class="control"><label for="scenario">Pattern</label><select id="scenario"><option value="spike">Spike</option><option value="steady">Stable</option><option value="ramp">Gradual increase</option><option value="periodic">Periodic</option></select></div><div class="control"><label for="rate-input">Rate (RPS)</label><input id="rate-input" type="number" min="1" max="500" value="40"></div><div class="control"><label for="cpu-input">CPU work/request (ms)</label><input id="cpu-input" type="number" min="0" max="500" value="25"></div><div class="control"><label for="duration-input">Duration (seconds)</label><input id="duration-input" type="number" min="1" max="3600" value="180"></div><button id="start-button" class="button" onclick="startWorkload()">Start workload</button><button id="stop-button" class="button stop" onclick="stopWorkload()" disabled>Stop workload</button><span id="control-message" class="control-status">Use Start to create observable load.</span></div></div></article>
-    <article class="panel replica-panel"><div class="panel-title"><h2>Replica resource usage</h2><span id="replica-summary" class="kpi-meta">Waiting for pod metrics</span></div><div class="panel-body"><div id="replica-grid" class="replica-grid"><div class="empty">Waiting for per-pod CPU and memory metrics…</div></div></div></article>
-    <article class="panel chart-panel"><div class="panel-title"><h2>Workload trend</h2><span id="updated" class="kpi-meta">Waiting for samples</span></div><div class="panel-body"><canvas id="trend" class="chart" aria-label="Observed and predicted request rate trend"></canvas><div class="chart-legend"><span class="legend"><i class="swatch observed"></i>Observed RPS</span><span class="legend"><i class="swatch predicted"></i>Ridge prediction</span></div></div></article>
-    <article class="panel decision-panel"><div class="panel-title"><h2>Controller decision</h2></div><div class="panel-body"><div class="decision"><div id="action" class="action hold">—</div><div id="arrow" class="arrow">→</div><div><strong id="decision-summary">Waiting</strong><p id="decision-status">No decision received</p></div></div><div class="rows"><div class="row"><span>Current replicas</span><strong id="current-replicas">—</strong></div><div class="row"><span>Recommended replicas</span><strong id="recommended">—</strong></div><div class="row"><span>Actual Kubernetes replicas</span><strong id="actual">—</strong></div><div class="row"><span>Scaling operation</span><strong id="scaling">—</strong></div></div></div></article>
-    <article class="panel health-panel"><div class="panel-title"><h2>System health</h2></div><div class="panel-body"><div class="health-item"><span>Dashboard API</span><strong class="health-state" id="health-dashboard">ONLINE</strong></div><div class="health-item"><span>Target application</span><strong class="health-state" id="health-target">ONLINE</strong></div><div class="health-item"><span>PPO controller</span><strong class="health-state" id="health-controller">ONLINE</strong></div><div class="health-item"><span>Forecast pipeline</span><strong class="health-state" id="health-forecast">READY</strong></div><div class="health-item"><span>Last sample</span><strong id="last-sample">—</strong></div></div></article>
-    <article class="panel events-panel"><div class="panel-title"><h2>Scaling event log</h2><span class="kpi-meta">last 8 decisions</span></div><div class="panel-body" id="events"><div class="empty">Waiting for controller decisions…</div></div></article>
+    <div class="live"><span id="status-dot" class="dot"></span><span id="status">Connecting&hellip;</span></div>
+  </header>
+
+  <section class="grid">
+    <!-- KPI Row -->
+    <div class="kpis">
+      <article class="panel kpi c-cyan">
+        <div class="kpi-label">Observed RPS</div>
+        <div id="kpi-rate" class="kpi-value">&mdash;</div>
+        <div class="kpi-meta">requests / second</div>
+      </article>
+      <article class="panel kpi c-blue">
+        <div class="kpi-label">Forecast RPS</div>
+        <div id="kpi-forecast" class="kpi-value">&mdash;</div>
+        <div id="kpi-ci" class="kpi-meta">95% CI: &mdash;</div>
+      </article>
+      <article class="panel kpi c-green">
+        <div class="kpi-label">Active Pods</div>
+        <div id="kpi-pods" class="kpi-value">&mdash;</div>
+        <div id="kpi-pod-target" class="kpi-meta">target: &mdash;</div>
+      </article>
+      <article class="panel kpi c-amber" id="kpi-latency-card">
+        <div class="kpi-label">Avg Latency</div>
+        <div id="kpi-latency" class="kpi-value">&mdash;</div>
+        <div id="kpi-slo" class="kpi-meta">SLO: &lt;20 ms</div>
+      </article>
+      <article class="panel kpi c-purple">
+        <div class="kpi-label">Autoscaler Mode</div>
+        <div id="kpi-mode" class="kpi-value" style="font-size:1.1rem;margin-top:10px">&mdash;</div>
+        <div id="kpi-source" class="kpi-meta">&mdash;</div>
+      </article>
+      <article class="panel kpi c-red">
+        <div class="kpi-label">SLO Violations</div>
+        <div id="kpi-violations" class="kpi-value">0</div>
+        <div class="kpi-meta">total breaches</div>
+      </article>
+    </div>
+
+    <!-- Controls -->
+    <article class="panel ctrl-panel">
+      <div class="panel-header"><h2>Operations &amp; Mode Control</h2><span id="wl-status" class="badge">Idle</span></div>
+      <div class="panel-body">
+        <div class="controls">
+          <div class="ctrl">
+            <label>Autoscaling Policy</label>
+            <div class="mode-bar">
+              <button id="mode-forecasting_ppo" class="mode-btn active" onclick="switchMode('forecasting_ppo')">Forecast + PPO</button>
+              <button id="mode-ppo_only" class="mode-btn" onclick="switchMode('ppo_only')">Reactive PPO</button>
+              <button id="mode-hpa" class="mode-btn" onclick="switchMode('hpa')">Kubernetes HPA</button>
+            </div>
+          </div>
+          <div class="ctrl"><label>Pattern</label><select id="scenario"><option value="spike">Spike</option><option value="steady">Stable</option><option value="ramp">Gradual Ramp</option><option value="periodic">Periodic</option></select></div>
+          <div class="ctrl"><label>Rate (RPS)</label><input id="rate-input" type="number" min="1" max="500" value="40"></div>
+          <div class="ctrl"><label>CPU ms/req</label><input id="cpu-input" type="number" min="0" max="500" value="5"></div>
+          <div class="ctrl"><label>Duration (s)</label><input id="duration-input" type="number" min="1" max="3600" value="180"></div>
+          <button id="btn-start" class="btn start" onclick="startWorkload()">&#9654; Start Workload</button>
+          <button id="btn-stop" class="btn stop" onclick="stopWorkload()" disabled>&#9632; Stop</button>
+          <span id="ctrl-msg" class="ctrl-status">Switch modes or generate traffic to evaluate autoscaling response.</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- RPS Chart -->
+    <article class="panel chart-rps">
+      <div class="panel-header"><h2>Request Rate &mdash; Observed vs Forecast</h2><span id="chart-rps-updated" class="badge">&mdash;</span></div>
+      <div class="panel-body">
+        <div class="chart-wrap"><canvas id="chart-rps"></canvas></div>
+        <div style="display:flex;gap:14px;margin-top:7px;font-size:.74rem;color:var(--muted)">
+          <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:3px;background:var(--cyan);display:inline-block;border-radius:2px"></span>Observed</span>
+          <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:3px;background:var(--blue);display:inline-block;border-radius:2px"></span>Forecast</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- Latency Chart -->
+    <article class="panel chart-latency">
+      <div class="panel-header"><h2>Latency</h2><span class="badge">SLO: 20ms</span></div>
+      <div class="panel-body">
+        <div class="chart-wrap"><canvas id="chart-latency"></canvas></div>
+      </div>
+    </article>
+
+    <!-- Replicas Chart -->
+    <article class="panel chart-replicas">
+      <div class="panel-header"><h2>Pod Replicas Over Time</h2><span id="chart-rep-updated" class="badge">&mdash;</span></div>
+      <div class="panel-body">
+        <div class="chart-wrap"><canvas id="chart-replicas"></canvas></div>
+      </div>
+    </article>
+
+    <!-- CPU Chart -->
+    <article class="panel chart-cpu">
+      <div class="panel-header"><h2>CPU Utilization (avg per pod)</h2><span class="badge">%</span></div>
+      <div class="panel-body">
+        <div class="chart-wrap"><canvas id="chart-cpu"></canvas></div>
+      </div>
+    </article>
+
+    <!-- Decision Panel -->
+    <article class="panel decision-panel">
+      <div class="panel-header"><h2>Controller Decision</h2></div>
+      <div class="panel-body">
+        <div class="decision-box">
+          <div>
+            <div id="dec-action" class="action-label hold">&mdash;</div>
+            <div style="font-size:.73rem;color:var(--muted);margin-top:2px" id="dec-summary">Waiting&hellip;</div>
+          </div>
+          <div id="dec-arrow" class="action-arrow" style="margin-left:auto">&rarr;</div>
+        </div>
+        <div class="rows">
+          <div class="row"><span>Mode</span><strong id="dec-mode">&mdash;</strong></div>
+          <div class="row"><span>Current Replicas</span><strong id="dec-current">&mdash;</strong></div>
+          <div class="row"><span>Recommended</span><strong id="dec-recommended">&mdash;</strong></div>
+          <div class="row"><span>Actual K8s</span><strong id="dec-actual">&mdash;</strong></div>
+          <div class="row"><span>Applied</span><strong id="dec-applied">&mdash;</strong></div>
+          <div class="row"><span>Reason</span><strong id="dec-reason" style="font-size:.73rem;color:var(--muted)">&mdash;</strong></div>
+        </div>
+        <div style="margin-top:8px">
+          <div style="font-size:.7rem;color:var(--muted);margin-bottom:3px">Scale Cooldown (<span id="cooldown-secs">0</span>s remaining)</div>
+          <div class="cooldown-bar"><div id="cooldown-fill" class="cooldown-fill" style="width:0%"></div></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- Pod Cards -->
+    <article class="panel pods-panel">
+      <div class="panel-header"><h2>Replica Pod Metrics (Prometheus)</h2><span id="pod-summary" class="badge">Waiting</span></div>
+      <div class="panel-body"><div id="pod-grid" class="pod-grid"><div class="empty">Scraping Prometheus for pod metrics&hellip;</div></div></div>
+    </article>
+
+    <!-- Health -->
+    <article class="panel health-panel">
+      <div class="panel-header"><h2>System Health</h2></div>
+      <div class="panel-body">
+        <div class="health-item"><span>Dashboard API</span><span class="h-ok" id="h-dashboard">ONLINE</span></div>
+        <div class="health-item"><span>Target Application</span><span class="h-ok" id="h-target">ONLINE</span></div>
+        <div class="health-item"><span>PPO Controller</span><span class="h-ok" id="h-controller">ONLINE</span></div>
+        <div class="health-item"><span>Prometheus</span><span class="h-ok" id="h-prometheus">ONLINE</span></div>
+        <div class="health-item"><span>Last Sample</span><strong id="h-time">&mdash;</strong></div>
+        <div class="health-item"><span>Uptime</span><strong id="h-uptime">&mdash;</strong></div>
+      </div>
+    </article>
+
+    <!-- Event Log -->
+    <article class="panel events-panel">
+      <div class="panel-header"><h2>Autoscaling Event Log</h2><span class="badge">Last 15 decisions</span></div>
+      <div class="panel-body" id="event-log"><div class="empty">Waiting for scaling decisions&hellip;</div></div>
+    </article>
+
+    <!-- kubectl Reference -->
+    <article class="panel kubectl-panel">
+      <div class="panel-header"><h2>kubectl Monitoring Reference</h2><span class="badge">Click to copy</span></div>
+      <div class="panel-body">
+        <div class="cmd-tabs">
+          <button class="cmd-tab active" onclick="showCmdTab('pods')">Pods</button>
+          <button class="cmd-tab" onclick="showCmdTab('hpa')">HPA</button>
+          <button class="cmd-tab" onclick="showCmdTab('events')">Events</button>
+          <button class="cmd-tab" onclick="showCmdTab('logs')">Logs</button>
+          <button class="cmd-tab" onclick="showCmdTab('metrics')">Top/Metrics</button>
+          <button class="cmd-tab" onclick="showCmdTab('debug')">Debug</button>
+        </div>
+        <div id="cmd-pods" class="cmd-block active">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Watch pod status live</div>kubectl get pods -n autoscaling-demo -w<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Show pod details with IPs</div>kubectl get pods -n autoscaling-demo -o wide<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Check deployment status</div>kubectl get deployment demo-app -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Manually scale deployment</div>kubectl scale deployment demo-app --replicas=3 -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+        </div>
+        <div id="cmd-hpa" class="cmd-block">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Check HPA status</div>kubectl get hpa -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Describe HPA (shows scaling decisions)</div>kubectl describe hpa -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Watch HPA changes</div>kubectl get hpa -n autoscaling-demo -w<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Delete HPA (use PPO controller only)</div>kubectl delete hpa demo-app-hpa -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+        </div>
+        <div id="cmd-events" class="cmd-block">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Show all namespace events sorted by time</div>kubectl get events -n autoscaling-demo --sort-by='.lastTimestamp'<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Watch events live</div>kubectl get events -n autoscaling-demo -w<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Filter scaling events only</div>kubectl get events -n autoscaling-demo --field-selector reason=ScalingReplicaSet<button class="cmd-copy">copy</button></div>
+        </div>
+        <div id="cmd-logs" class="cmd-block">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Tail controller logs</div>kubectl logs -f deployment/ppo-controller -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Tail app logs</div>kubectl logs -f deployment/demo-app -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Show previous pod logs (after crash)</div>kubectl logs -p &lt;POD_NAME&gt; -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Follow dashboard logs</div>kubectl logs -f deployment/dashboard -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+        </div>
+        <div id="cmd-metrics" class="cmd-block">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Pod CPU/memory (requires metrics-server)</div>kubectl top pods -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Node resource usage</div>kubectl top nodes<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Prometheus query: request rate sum</div>curl 'http://localhost:9090/api/v1/query?query=sum(autoscaler_request_rate_rps)'<button class="cmd-copy">copy</button></div>
+        </div>
+        <div id="cmd-debug" class="cmd-block">
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Check all resources in namespace</div>kubectl get all -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Port-forward Prometheus to localhost</div>kubectl port-forward svc/prometheus 9090:9090 -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Port-forward dashboard to localhost</div>kubectl port-forward svc/dashboard 8002:8002 -n autoscaling-demo<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Check controller decision endpoint</div>curl http://localhost:8003/decision | python3 -m json.tool<button class="cmd-copy">copy</button></div>
+          <div class="cmd-item" onclick="copyCmd(this)"><div class="cmd-label"># Check app metrics endpoint</div>curl http://localhost:8001/metrics | python3 -m json.tool<button class="cmd-copy">copy</button></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- Comparison Table -->
+    <article class="panel table-panel">
+      <div class="panel-header"><h2>Research Benchmark: HPA vs Reactive PPO vs Forecast + PPO</h2><span class="badge">Empirical Study</span></div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table class="comp-table">
+          <thead><tr><th>Scenario</th><th>Policy</th><th>Mean Latency</th><th>P95 Latency</th><th>SLO Violations</th><th>Replica-Hours</th><th>Scaling Events</th></tr></thead>
+          <tbody id="cmp-rows"><tr><td colspan="7" style="color:var(--muted)">Loading&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </article>
   </section>
-  <footer class="footer"><span>Refresh interval: 5 seconds · Data is read from the live application and PPO controller</span><span id="error" class="error"></span></footer>
+
+  <footer class="footer">
+    <span>Live dashboard &middot; 1s refresh &middot; Predictive Kubernetes Autoscaler</span>
+    <span id="err-msg" class="err"></span>
+  </footer>
 </div>
+
 <script>
-const $=id=>document.getElementById(id), history=[], events=[];
-const number=(value,digits=2)=>Number.isFinite(Number(value))?Number(value).toFixed(digits):"—";
-function set(id,value){$(id).textContent=value}
-function drawChart(){
-  const canvas=$("trend"), rect=canvas.getBoundingClientRect(), ratio=window.devicePixelRatio||1;
-  canvas.width=rect.width*ratio; canvas.height=rect.height*ratio; const ctx=canvas.getContext("2d"); ctx.scale(ratio,ratio);
-  const w=rect.width,h=rect.height,p={l:38,r:12,t:18,b:26}, values=history.flatMap(x=>[x.rate,x.forecast]), max=Math.max(10,...values)*1.15;
-  ctx.clearRect(0,0,w,h); ctx.strokeStyle="#263752";ctx.lineWidth=1;ctx.font="11px system-ui";ctx.fillStyle="#91a1bb";
-  for(let i=0;i<4;i++){const y=p.t+(h-p.t-p.b)*i/3;ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(w-p.r,y);ctx.stroke();ctx.fillText(number(max-(max*i/3),0),3,y+4)}
-  const line=(key,color)=>{if(!history.length)return;ctx.beginPath();history.forEach((v,i)=>{const x=p.l+(w-p.l-p.r)*(history.length===1?.5:i/(history.length-1));const y=p.t+(h-p.t-p.b)*(1-Math.min(max,v[key])/max);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke()};
-  line("rate","#59d7d1");line("forecast","#5aa9ff");
+// ─── State ─────────────────────────────────────────────────────────────────
+const MAX_POINTS = 60;
+const SLO_MS = 20;
+const SCALE_COOLDOWN = 30;
+
+const rpsObserved = [], rpsForecast = [], latHist = [], repHist = [], cpuHist = [], chartLabels = [];
+let sloViolations = 0;
+let uptimeStart = null;
+
+// ─── Chart.js Setup ────────────────────────────────────────────────────────
+const baseScales = {
+  x: { display: false },
+  y: {
+    grid: { color: '#26375244' },
+    ticks: { color: '#91a1bb', font: { size: 10 } },
+    border: { color: '#26375244' }
+  }
+};
+
+const rpsChart = new Chart(document.getElementById('chart-rps').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: chartLabels,
+    datasets: [
+      {
+        label: 'Forecast', data: rpsForecast,
+        borderColor: '#5aa9ff', borderWidth: 2, fill: false, tension: 0.3, pointRadius: 0
+      },
+      {
+        label: 'Observed', data: rpsObserved,
+        borderColor: '#59d7d1', borderWidth: 2.5, fill: false, tension: 0.3, pointRadius: 0
+      },
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+    plugins: { legend: { display: false } },
+    scales: { ...baseScales, y: { ...baseScales.y, beginAtZero: true, title: { display: true, text: 'RPS', color: '#91a1bb', font: { size: 10 } } } }
+  }
+});
+
+const latChart = new Chart(document.getElementById('chart-latency').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: chartLabels,
+    datasets: [
+      {
+        label: 'SLO', data: latHist.map(() => SLO_MS),
+        borderColor: '#ff7f8e88', borderWidth: 1.5, borderDash: [4, 4], fill: false, pointRadius: 0
+      },
+      {
+        label: 'Latency', data: latHist,
+        borderColor: '#f4bd63', borderWidth: 2.5, fill: true,
+        backgroundColor: '#f4bd6311', tension: 0.3, pointRadius: 0
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+    plugins: { legend: { display: false } },
+    scales: { ...baseScales, y: { ...baseScales.y, beginAtZero: true, title: { display: true, text: 'ms', color: '#91a1bb', font: { size: 10 } } } }
+  }
+});
+
+const repChart = new Chart(document.getElementById('chart-replicas').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: chartLabels,
+    datasets: [{
+      label: 'Replicas', data: repHist,
+      borderColor: '#54d38a', borderWidth: 2.5, fill: true,
+      backgroundColor: '#54d38a11', tension: 0, pointRadius: 2, stepped: 'before'
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+    plugins: { legend: { display: false } },
+    scales: { ...baseScales, y: { ...baseScales.y, beginAtZero: true, ticks: { stepSize: 1 }, title: { display: true, text: 'Pods', color: '#91a1bb', font: { size: 10 } } } }
+  }
+});
+
+const cpuChart = new Chart(document.getElementById('chart-cpu').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: chartLabels,
+    datasets: [{
+      label: 'CPU %', data: cpuHist,
+      borderColor: '#a78bfa', borderWidth: 2.5, fill: true,
+      backgroundColor: '#a78bfa11', tension: 0.3, pointRadius: 0
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+    plugins: { legend: { display: false } },
+    scales: { ...baseScales, y: { ...baseScales.y, beginAtZero: true, max: 100, title: { display: true, text: '%', color: '#91a1bb', font: { size: 10 } } } }
+  }
+});
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const num = (v, d = 1) => Number.isFinite(+v) ? (+v).toFixed(d) : '—';
+const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+
+function pushPoint(label, rate, forecast, lat, reps, cpu) {
+  chartLabels.push(label);
+  rpsObserved.push(rate);
+  rpsForecast.push(forecast);
+  latHist.push(lat);
+  repHist.push(reps);
+  cpuHist.push(cpu);
+  // Keep SLO dataset in sync
+  latChart.data.datasets[0].data.push(SLO_MS);
+
+  if (chartLabels.length > MAX_POINTS) {
+    chartLabels.shift();
+    rpsObserved.shift(); rpsForecast.shift();
+    latHist.shift(); repHist.shift(); cpuHist.shift();
+    latChart.data.datasets[0].data.shift();
+  }
+
+  rpsChart.update('none');
+  latChart.update('none');
+  repChart.update('none');
+  cpuChart.update('none');
 }
-function renderEvents(){ $("events").innerHTML=events.length?events.map(e=>`<div class="event"><span class="event-time">${e.time}</span><div><div class="event-kind">${e.action} <span class="event-detail">· ${e.detail}</span></div></div><span class="badge ${e.action!=="hold"?"scale":""}">${e.action==="hold"?"MONITOR":"SCALED"}</span></div>`).join(""):'<div class="empty">No scaling events recorded yet.</div>' }
-function renderReplicas(replicas){
-  if(!replicas?.length){$("replica-summary").textContent="No pod series discovered";$("replica-grid").innerHTML='<div class="empty">Prometheus has not discovered application pod metrics yet.</div>';return}
-  const maxCpu=Math.max(1,...replicas.map(item=>Number(item.cpu_percent)||0));
-  $("replica-summary").textContent=`${replicas.length} active pod${replicas.length===1?"":"s"} · live Prometheus data`;
-  $("replica-grid").innerHTML=replicas.map(item=>{const cpu=Number(item.cpu_percent)||0;return `<div class="replica-card"><div class="replica-head"><span class="replica-name" title="${item.pod}">${item.pod}</span><span class="replica-status">READY</span></div><div class="kpi-meta">CPU utilization</div><div class="meter"><div class="meter-fill" style="width:${Math.min(100,cpu/maxCpu*100)}%"></div></div><div class="replica-stats"><span>CPU <strong>${number(cpu)}%</strong></span><span>Memory <strong>${number(item.memory_mb)} MB</strong></span></div></div>`}).join("")
+
+// ─── Pod Cards ──────────────────────────────────────────────────────────────
+function renderPods(replicas) {
+  if (!replicas || !replicas.length) {
+    $('pod-summary').textContent = 'No pods found';
+    $('pod-grid').innerHTML = '<div class="empty">Prometheus is scraping pod metrics&hellip;</div>';
+    return;
+  }
+  $('pod-summary').textContent = `${replicas.length} pod${replicas.length === 1 ? '' : 's'} active`;
+  $('pod-grid').innerHTML = replicas.map(p => {
+    const cpu = Number(p.cpu_percent) || 0;
+    const mem = Number(p.memory_mb) || 0;
+    const cpuClass = cpu < 40 ? 'low' : cpu < 70 ? 'med' : 'high';
+    const cpuPct = Math.min(100, cpu).toFixed(1);
+    return `<div class="pod-card">
+      <div class="pod-head">
+        <span class="pod-name" title="${p.pod}">${p.pod}</span>
+        <span class="pod-status">READY</span>
+      </div>
+      <div class="metric-row"><span class="metric-label">CPU</span><span><strong>${cpuPct}%</strong></span></div>
+      <div class="gauge-wrap"><div class="gauge-track"><div class="gauge-fill ${cpuClass}" style="width:${cpuPct}%"></div></div></div>
+      <div class="metric-row"><span class="metric-label">Memory</span><span><strong>${num(mem, 1)} MB</strong></span></div>
+    </div>`;
+  }).join('');
 }
-function renderWorkload(workload){
-  const running=Boolean(workload?.running); $("workload-status").textContent=running?`${workload.scenario} · ${workload.cpu_work_ms} ms/request`:"Idle";
-  $("start-button").disabled=running; $("stop-button").disabled=!running;
-  if(running) $("control-message").textContent=`Generating traffic for ${workload.duration_seconds}s`;
+
+// ─── Event Log ──────────────────────────────────────────────────────────────
+function renderEvents(history) {
+  if (!history || !history.length) {
+    $('event-log').innerHTML = '<div class="empty">No scaling events recorded yet.</div>';
+    return;
+  }
+  $('event-log').innerHTML = `<div class="event-timeline">${
+    [...history].reverse().slice(0, 15).map(e => {
+      const d = new Date(e.time * 1000);
+      const ts = d.toLocaleTimeString();
+      const action = e.action || 'hold';
+      const label = action === 'hold' ? 'HOLD' : action === 'scale_up' ? '&#8679; SCALE UP' : '&#8681; SCALE DN';
+      return `<div class="event-row">
+        <span class="ev-time">${ts}</span>
+        <span class="ev-badge ${action}">${label}</span>
+        <span class="ev-reason">${e.reason || '—'}</span>
+        <span class="ev-pods">${e.replicas} pod${e.replicas !== 1 ? 's' : ''}</span>
+      </div>`;
+    }).join('')
+  }</div>`;
 }
-async function startWorkload(){
-  const payload={scenario:$("scenario").value,rate:Number($("rate-input").value),cpu_work_ms:Number($("cpu-input").value),duration_seconds:Number($("duration-input").value)};
-  $("control-message").textContent="Starting workload…";
-  try{const response=await fetch("/api/workload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});if(!response.ok)throw Error(await response.text());renderWorkload(await response.json())}catch(error){$("control-message").textContent=`Workload error: ${error.message}`}}
-async function stopWorkload(){
-  const response=await fetch("/api/workload/stop",{method:"POST"});renderWorkload(await response.json());$("control-message").textContent="Workload stopped";
+
+// ─── Workload control ───────────────────────────────────────────────────────
+function renderWorkload(wl) {
+  const running = Boolean(wl && wl.running);
+  $('wl-status').textContent = running
+    ? `${wl.scenario} · ${wl.cpu_work_ms}ms/req · ${wl.rate} RPS`
+    : 'Idle';
+  $('btn-start').disabled = running;
+  $('btn-stop').disabled = !running;
+  if (running) $('ctrl-msg').textContent = `Generating traffic (${wl.duration_seconds}s max)`;
 }
-function render(data){
-  const t=data.target,c=data.controller,now=new Date(),time=now.toLocaleTimeString();
-  history.push({rate:Number(t.request_rate_rps)||0,forecast:Number(c.predicted_rps)||0});if(history.length>36)history.shift();
-  set("rate",`${number(t.request_rate_rps)} RPS`);set("forecast",`${number(c.predicted_rps)} RPS`);set("horizon",`forecast horizon: ${c.prediction_horizon} intervals`);
-  set("replicas",c.actual_kubernetes_replicas);set("replica-target",`controller target: ${c.recommended_replicas}`);set("latency",`${number(t.latency_ms,3)} ms`);set("cpu",`${number(t.cpu_percent)}%`);set("memory",`${number(t.memory_mb)} MB`);set("uptime",`uptime ${number(t.uptime_seconds,0)} seconds`);
-  const action=String(c.action||"hold");$("action").textContent=action;$("action").className=`action ${action}`;set("arrow",action==="scale_up"?"↑":action==="scale_down"?"↓":"→");set("decision-summary",action==="hold"?"Maintain capacity":action==="scale_up"?"Scale up workload":"Scale down workload");set("decision-status",c.scaling_applied?"Applied to Kubernetes":"Pending");
-  set("current-replicas",c.current_replicas);set("recommended",c.recommended_replicas);set("actual",c.actual_kubernetes_replicas);set("scaling",c.scaling_applied?"Successful":"Not applied");set("updated",`Updated ${time}`);set("last-sample",time);  set("status","Live · updating every 1s");$("error").textContent="";
-  renderReplicas(data.replicas);
-  renderWorkload(data.workload);
-  if(!events.length||events[events.length-1].action!==action||events[events.length-1].replicas!==c.actual_kubernetes_replicas)events.push({time,action,replicas:c.actual_kubernetes_replicas,detail:`${c.actual_kubernetes_replicas} replicas · ${number(c.predicted_rps)} RPS forecast`});if(events.length>8)events.shift();renderEvents();drawChart();
+
+async function switchMode(mode) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  const btn = $(`mode-${mode}`); if (btn) btn.classList.add('active');
+  try { await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) }); } catch {}
 }
-async function refresh(){try{const response=await fetch("/api/state",{cache:"no-store"});if(!response.ok)throw Error(`HTTP ${response.status}`);render(await response.json());$("status-dot").className="dot"}catch(error){$("status").textContent="Connection problem";$("status-dot").className="dot error";$("error").textContent=error.message;$("health-dashboard").textContent="ERROR";$("health-dashboard").className="health-state fail"}}
-window.addEventListener("resize",drawChart);refresh();setInterval(refresh,1000);
+
+async function startWorkload() {
+  const payload = {
+    scenario: $('scenario').value,
+    rate: Number($('rate-input').value),
+    cpu_work_ms: Number($('cpu-input').value),
+    duration_seconds: Number($('duration-input').value)
+  };
+  $('ctrl-msg').textContent = 'Starting workload…';
+  try {
+    const res = await fetch('/api/workload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!res.ok) throw Error(await res.text());
+    renderWorkload(await res.json());
+    uptimeStart = Date.now();
+  } catch (e) { $('ctrl-msg').textContent = `Error: ${e.message}`; }
+}
+
+async function stopWorkload() {
+  const res = await fetch('/api/workload/stop', { method: 'POST' });
+  renderWorkload(await res.json());
+  $('ctrl-msg').textContent = 'Workload stopped.';
+}
+
+// ─── kubectl tab switcher ───────────────────────────────────────────────────
+function showCmdTab(name) {
+  document.querySelectorAll('.cmd-block').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.cmd-tab').forEach(b => b.classList.remove('active'));
+  const block = $(`cmd-${name}`);
+  const tabs = document.querySelectorAll('.cmd-tab');
+  const names = ['pods','hpa','events','logs','metrics','debug'];
+  const idx = names.indexOf(name);
+  if (block) block.classList.add('active');
+  if (idx >= 0 && tabs[idx]) tabs[idx].classList.add('active');
+}
+
+function copyCmd(el) {
+  const text = el.cloneNode(true);
+  text.querySelectorAll('.cmd-label,.cmd-copy').forEach(e => e.remove());
+  navigator.clipboard.writeText(text.textContent.trim()).catch(() => {});
+}
+
+// ─── Comparison table ───────────────────────────────────────────────────────
+async function loadComparison() {
+  try {
+    const data = await fetch('/api/comparison').then(r => r.json());
+    if (!data.length) { $('cmp-rows').innerHTML = '<tr><td colspan="7" style="color:var(--muted)">No benchmark data yet. Run a comparison study first.</td></tr>'; return; }
+    $('cmp-rows').innerHTML = data.map(r =>
+      `<tr><td>${r.scenario||'—'}</td><td>${r.policy||r.mode||'—'}</td><td>${r.mean_latency_ms ? (+r.mean_latency_ms).toFixed(2)+' ms' : '—'}</td><td>${r.p95_latency_ms ? (+r.p95_latency_ms).toFixed(2)+' ms' : '—'}</td><td>${r.slo_violations||'0'}</td><td>${r.replica_hours ? (+r.replica_hours).toFixed(3) : '—'}</td><td>${r.scaling_events||'—'}</td></tr>`
+    ).join('');
+  } catch { $('cmp-rows').innerHTML = '<tr><td colspan="7" style="color:var(--muted)">Could not load comparison data.</td></tr>'; }
+}
+
+// ─── Main poll loop ──────────────────────────────────────────────────────────
+let consecutiveErrors = 0;
+
+async function poll() {
+  try {
+    const [stateRes, histRes] = await Promise.all([
+      fetch('/api/state'),
+      fetch('/api/history').catch(() => ({ json: () => [] }))
+    ]);
+
+    if (!stateRes.ok) throw Error(`HTTP ${stateRes.status}`);
+    const data = await stateRes.json();
+    const history = await histRes.json().catch(() => []);
+
+    consecutiveErrors = 0;
+    $('status-dot').className = 'dot';
+    $('status').textContent = 'Live';
+    $('err-msg').textContent = '';
+
+    const t = data.target || {};
+    const c = data.controller || {};
+    const wl = data.workload || {};
+    const reps = data.replicas || [];
+
+    // KPIs
+    const rps = Number(t.request_rate_rps || 0);
+    const forecast = Number(c.predicted_rps || 0);
+    const latMs = Number(t.latency_ms || 0);
+    const pods = Number(c.actual_kubernetes_replicas || 0);
+    const cpu = Number(t.cpu_percent || c.cpu_percent || 0);
+
+    setText('kpi-rate', rps.toFixed(1));
+    setText('kpi-forecast', forecast.toFixed(1));
+    setText('kpi-pods', pods || '—');
+    setText('kpi-pod-target', `target: ${c.recommended_replicas || '—'}`);
+
+    const latEl = $('kpi-latency');
+    latEl.textContent = latMs.toFixed(1) + ' ms';
+    latEl.className = 'kpi-value ' + (latMs > SLO_MS ? 'slo-breach' : latMs > SLO_MS * 0.8 ? 'slo-warn' : 'slo-ok');
+    if (latMs > SLO_MS) { sloViolations++; setText('kpi-violations', sloViolations); }
+
+    const modeMap = { forecasting_ppo: 'Forecast+PPO', ppo_only: 'Reactive PPO', hpa: 'K8s HPA' };
+    setText('kpi-mode', modeMap[data.mode] || data.mode || '—');
+    setText('kpi-source', c.source ? `source: ${c.source}` : '—');
+
+    // Controller decision panel
+    const action = c.action || 'hold';
+    const decEl = $('dec-action');
+    decEl.textContent = action.replace('_', ' ').toUpperCase();
+    decEl.className = `action-label ${action}`;
+    setText('dec-summary', c.scaling_applied ? 'Scale applied' : 'Monitoring');
+    setText('dec-mode', modeMap[c.mode] || c.mode || '—');
+    setText('dec-current', c.current_replicas ?? '—');
+    setText('dec-recommended', c.recommended_replicas ?? '—');
+    setText('dec-actual', c.actual_kubernetes_replicas ?? '—');
+    setText('dec-applied', c.scaling_applied ? 'Yes' : 'No');
+    setText('dec-reason', c.policy_reason || '—');
+
+    // Cooldown bar
+    const cooldownRem = Number(c.scale_cooldown_remaining || 0);
+    const cooldownPct = Math.min(100, (cooldownRem / 30) * 100);
+    $('cooldown-fill').style.width = cooldownPct + '%';
+    setText('cooldown-secs', cooldownRem.toFixed(0));
+
+    // Charts
+    const now = new Date().toLocaleTimeString();
+    setText('chart-rps-updated', now);
+    setText('chart-rep-updated', now);
+    pushPoint(now, rps, forecast, latMs, pods, cpu);
+
+    // Pods
+    renderPods(reps);
+
+    // Event log from /api/history
+    renderEvents(history.length ? history : (c.decision_history || []));
+
+    // Workload controls
+    renderWorkload(wl);
+
+    // Health
+    setText('h-time', now);
+    if (uptimeStart) {
+      const sec = Math.floor((Date.now() - uptimeStart) / 1000);
+      setText('h-uptime', `${Math.floor(sec / 60)}m ${sec % 60}s`);
+    }
+
+  } catch (e) {
+    consecutiveErrors++;
+    if (consecutiveErrors > 2) {
+      $('status-dot').className = 'dot error';
+      $('status').textContent = 'Disconnected';
+      $('err-msg').textContent = `Error: ${e.message}`;
+    }
+  }
+}
+
+// Init
+loadComparison();
+poll();
+setInterval(poll, 1000);
 </script>
 </body>
 </html>

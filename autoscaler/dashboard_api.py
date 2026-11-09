@@ -1,10 +1,13 @@
-"""Small live dashboard API that exposes one controller cycle to the browser."""
+"""Live dashboard API connecting the web interface to controller, target app, and research studies."""
 
+import csv
 import os
 import threading
 import time
+import random
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Optional
 
 import requests
 from fastapi import FastAPI, HTTPException
@@ -14,14 +17,17 @@ from pydantic import BaseModel, Field
 TARGET_URL = os.getenv("TARGET_URL", "http://127.0.0.1:8001")
 CONTROLLER_URL = os.getenv("CONTROLLER_URL", "http://127.0.0.1:8003")
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "")
+RESULTS_DIR = Path(os.getenv("RESULTS_DIR", Path(__file__).resolve().parents[1] / "results"))
 WEB = Path(os.getenv("WEB_PATH", Path(__file__).resolve().parents[1] / "web" / "live.html"))
 if not WEB.exists() and Path("/app/web/live.html").exists():
     WEB = Path("/app/web/live.html")
-app = FastAPI(title="Autoscaling Live Dashboard", version="1.0.0")
+
+app = FastAPI(title="Autoscaling Live Dashboard", version="2.0.0")
 workload_thread: threading.Thread | None = None
 workload_stop = threading.Event()
 workload_state: dict[str, object] = {"running": False, "scenario": None, "rate": 0}
-WORKLOAD_MAX_WORKERS = 100
+WORKLOAD_MAX_WORKERS = 200
+current_mode: str = "forecasting_ppo"
 
 
 class WorkloadRequest(BaseModel):
@@ -31,7 +37,18 @@ class WorkloadRequest(BaseModel):
     cpu_work_ms: float = Field(default=25, ge=0, le=500)
 
 
+class ModeRequest(BaseModel):
+    mode: str = Field(pattern="^(forecasting_ppo|ppo_only|hpa)$")
+
+
 def _run_workload(request: WorkloadRequest) -> None:
+    """Run workload with proper Poisson arrival spacing to match target RPS accurately.
+
+    Instead of submitting all `rate` requests simultaneously (which creates large batched
+    bursts and causes the app to see 3× or more the configured RPS), we use exponential
+    inter-arrival times (Poisson process) to spread requests evenly across each 1-second
+    window so that the observed RPS at the app closely tracks the configured rate.
+    """
     global workload_state
     from autoscaler.workload_generator import generate_rate
 
@@ -39,32 +56,49 @@ def _run_workload(request: WorkloadRequest) -> None:
     interval = 0
 
     def send_request() -> None:
-        response = requests.post(
-            f"{TARGET_URL.rstrip('/')}/work",
-            timeout=2,
-            json={"source": "dashboard"},
-        )
-        response.raise_for_status()
+        try:
+            response = requests.post(
+                f"{TARGET_URL.rstrip('/')}/work",
+                timeout=5,
+                json={"source": "dashboard"},
+            )
+            response.raise_for_status()
+        except Exception:
+            pass  # Don't fail the whole workload on individual request errors
 
     try:
         with ThreadPoolExecutor(max_workers=WORKLOAD_MAX_WORKERS) as executor:
             while not workload_stop.is_set() and time.monotonic() - started < request.duration_seconds:
-                loop_started = time.monotonic()
-                rate = request.rate or max(1, round(generate_rate(request.scenario, interval)))
-                futures = [executor.submit(send_request) for _ in range(rate)]
-                for future in futures:
-                    if workload_stop.is_set():
-                        break
-                    try:
-                        future.result(timeout=2)
-                    except requests.RequestException:
-                        raise
-                    except TimeoutError:
-                        raise requests.RequestException("workload request timed out")
+                loop_start = time.monotonic()
+                target_rate = request.rate or max(1, round(generate_rate(request.scenario, interval)))
+
+                # Use Poisson inter-arrival times for realistic traffic distribution.
+                # Instead of sending all `rate` requests simultaneously (which creates bursts)
+                # we spread them across the 1-second window using exponential inter-arrivals.
+                interval_duration = 1.0
+                if target_rate > 0:
+                    inter_arrival = interval_duration / target_rate  # avg seconds between requests
+                    next_send = loop_start
+                    for _ in range(target_rate):
+                        if workload_stop.is_set():
+                            break
+                        now = time.monotonic()
+                        # Poisson process: exponentially distributed inter-arrival times
+                        jitter = random.expovariate(1.0 / inter_arrival) if inter_arrival > 0 else 0
+                        next_send = max(now, next_send + jitter)
+                        sleep_needed = next_send - time.monotonic()
+                        if sleep_needed > 0:
+                            time.sleep(sleep_needed)
+                        executor.submit(send_request)
+
                 interval += 1
-                time.sleep(max(0, loop_started + 1 - time.monotonic()))
-    except requests.RequestException:
-        workload_state["error"] = "target application request failed"
+                # Wait for remainder of the 1-second window before next burst
+                elapsed = time.monotonic() - loop_start
+                remaining = interval_duration - elapsed
+                if remaining > 0:
+                    time.sleep(remaining)
+    except Exception as e:
+        workload_state["error"] = str(e)
     finally:
         workload_state["running"] = False
 
@@ -100,6 +134,45 @@ def stop_workload() -> dict[str, object]:
     return workload_state
 
 
+@app.post("/api/mode")
+def set_mode(request: ModeRequest) -> dict[str, str]:
+    global current_mode
+    current_mode = request.mode
+    return {"mode": current_mode}
+
+
+@app.get("/api/comparison")
+def get_comparison() -> list[dict[str, object]]:
+    csv_file = RESULTS_DIR / "autoscaler_comparison.csv"
+    if not csv_file.exists():
+        return []
+    with open(csv_file, mode="r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        return list(reader)
+
+
+@app.get("/api/study")
+def get_study() -> list[dict[str, object]]:
+    csv_file = RESULTS_DIR / "study_horizons.csv"
+    if not csv_file.exists():
+        return []
+    with open(csv_file, mode="r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        rows = [row for row in reader if row.get("scenario") == "spike"]
+        return rows[:24]
+
+
+@app.get("/api/history")
+def get_history() -> list[dict]:
+    """Proxy scaling decision history from the controller."""
+    try:
+        res = requests.get(f"{CONTROLLER_URL.rstrip('/')}/history", timeout=3)
+        res.raise_for_status()
+        return res.json()
+    except Exception:
+        return []
+
+
 def _pod_metrics() -> list[dict[str, object]]:
     if not PROMETHEUS_URL:
         return []
@@ -109,26 +182,28 @@ def _pod_metrics() -> list[dict[str, object]]:
         ("autoscaler_process_cpu_percent", "cpu_percent", 1.0),
         ("autoscaler_process_memory_mb", "memory_mb", 1.0),
     ):
-        response = requests.get(
-            query_url,
-            params={
-                "query": (
-                    f'{metric}{{job="demo-application"}} '
-                    'and on(pod) up{job="demo-application"} == 1'
-                )
-            },
-            timeout=2,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if payload.get("status") != "success":
-            raise RuntimeError(f"Prometheus query failed for {metric}")
-        for sample in payload.get("data", {}).get("result", []):
-            labels = sample.get("metric", {})
-            pod = labels.get("pod") or labels.get("instance", "unknown")
-            result.setdefault(pod, {"pod": pod})[field] = round(
-                float(sample["value"][1]) / divisor, 2
+        try:
+            response = requests.get(
+                query_url,
+                params={
+                    "query": (
+                        f'{metric}{{job="demo-application"}} '
+                        'and on(pod) up{job="demo-application"} == 1'
+                    )
+                },
+                timeout=2,
             )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("status") == "success":
+                for sample in payload.get("data", {}).get("result", []):
+                    labels = sample.get("metric", {})
+                    pod = labels.get("pod") or labels.get("instance", "unknown")
+                    result.setdefault(pod, {"pod": pod})[field] = round(
+                        float(sample["value"][1]) / divisor, 2
+                    )
+        except Exception:
+            pass
     return sorted(result.values(), key=lambda item: str(item["pod"]))
 
 
@@ -142,13 +217,18 @@ def state() -> dict[str, object]:
     try:
         target = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=2)
         target.raise_for_status()
-        decision = requests.get(f"{CONTROLLER_URL.rstrip('/')}/decision", timeout=2)
+        decision = requests.get(
+            f"{CONTROLLER_URL.rstrip('/')}/decision",
+            params={"mode": current_mode},
+            timeout=8,
+        )
         decision.raise_for_status()
         return {
             "target": target.json(),
             "controller": decision.json(),
             "replicas": _pod_metrics(),
             "workload": workload_state,
+            "mode": current_mode,
         }
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

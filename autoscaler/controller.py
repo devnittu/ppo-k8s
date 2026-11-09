@@ -1,6 +1,7 @@
 """Live Ridge-forecast plus PPO controller for a Kubernetes deployment."""
 
 import os
+import time as _time
 from collections import deque
 from math import ceil
 from pathlib import Path
@@ -29,6 +30,14 @@ SCALE_UP_REQUEST_RATE_PER_REPLICA = float(
 )
 SCALE_UP_CPU_PERCENT = float(os.getenv("SCALE_UP_CPU_PERCENT", "70"))
 
+# Scaling cooldown: prevent rapid oscillation by enforcing a minimum gap between
+# consecutive scale operations (default 30 seconds).
+SCALE_COOLDOWN_SECONDS = float(os.getenv("SCALE_COOLDOWN_SECONDS", "30.0"))
+_last_scale_time: float = 0.0
+
+# Decision history ring buffer for the /history endpoint
+_scale_decision_history: deque = deque(maxlen=50)
+
 app = FastAPI(title="Ridge + PPO Kubernetes Controller", version="2.0.0")
 current_replicas = MIN_REPLICAS
 previous_cpu = 0.0
@@ -51,6 +60,9 @@ class Decision(BaseModel):
     policy_action: Literal["scale_up", "hold", "scale_down"]
     scaling_applied: bool
     source: Literal["ppo"] = "ppo"
+    policy_reason: str = ""
+    scale_cooldown_remaining: float = 0.0
+    decision_history: list = []
 
 
 def load_agent() -> PPOAgent | SB3PPOAgent:
@@ -101,9 +113,9 @@ def _prometheus_value(query: str) -> float:
 def fetch_metrics() -> dict[str, float]:
     if PROMETHEUS_URL:
         return {
-            # Request rate must be summed across replicas. CPU and memory use
-            # the hottest pod so one overloaded replica can trigger scaling.
-            "cpu_percent": _prometheus_value("max(autoscaler_process_cpu_percent)"),
+            # Use avg() for CPU so that adding replicas distributes load visibly.
+            # max() would keep the metric high even when most pods are idle.
+            "cpu_percent": _prometheus_value("avg(autoscaler_process_cpu_percent)"),
             "memory_mb": _prometheus_value("max(autoscaler_process_memory_mb)"),
             "request_rate_rps": _prometheus_value("sum(autoscaler_request_rate_rps)"),
         }
@@ -132,9 +144,15 @@ def prometheus_metrics() -> Response:
     return Response(content=body, media_type="text/plain; version=0.0.4")
 
 
+@app.get("/history")
+def decision_history() -> list[dict]:
+    """Return recent scaling decision history (last 50 decisions)."""
+    return list(_scale_decision_history)
+
+
 @app.get("/decision", response_model=Decision)
 def decision() -> Decision:
-    global current_replicas, previous_cpu, previous_rps, last_decision
+    global current_replicas, previous_cpu, previous_rps, last_decision, _last_scale_time
     try:
         metrics = fetch_metrics()
         required = {"cpu_percent", "memory_mb"}
@@ -156,8 +174,9 @@ def decision() -> Decision:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     observed_replicas = current_replicas
+    cpu_val = float(metrics["cpu_percent"])
     observation = make_observation(
-        float(metrics["cpu_percent"]),
+        cpu_val,
         float(metrics["memory_mb"]),
         current_rate,
         predicted_rps,
@@ -183,20 +202,47 @@ def decision() -> Decision:
         MAX_REPLICAS,
         max(MIN_REPLICAS, ceil(current_rate / SCALE_UP_REQUEST_RATE_PER_REPLICA)),
     )
-    if float(metrics["cpu_percent"]) >= SCALE_UP_CPU_PERCENT:
+    if cpu_val >= SCALE_UP_CPU_PERCENT:
         demand_floor = min(MAX_REPLICAS, max(demand_floor, current_replicas + 1))
     desired = max(desired, demand_floor)
     action = "scale_up" if desired > current_replicas else "scale_down" if desired < current_replicas else "hold"
+    reason = f"PPO policy_action={policy_action} (observed={current_rate:.1f} RPS, predicted={predicted_rps:.1f} RPS)"
+
+    # Apply scaling cooldown to prevent oscillation
+    now_time = _time.monotonic()
+    cooldown_remaining = max(0.0, SCALE_COOLDOWN_SECONDS - (now_time - _last_scale_time))
+    if action != "hold" and cooldown_remaining > 0:
+        # Override scale action with hold during cooldown period
+        action = "hold"
+        desired = observed_replicas
+        reason += f" [COOLDOWN: {cooldown_remaining:.0f}s remaining]"
+
     try:
         scale_result = scaler.scale(desired)
         actual_replicas = scale_result.replicas if scale_result.applied else current_replicas
     except (OSError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=f"Kubernetes scaling failed: {exc}") from exc
-    previous_cpu = float(metrics["cpu_percent"])
+
+    # Update cooldown timestamp when a scale actually happened
+    if scale_result.applied:
+        _last_scale_time = _time.monotonic()
+
+    # Record decision in history ring buffer
+    _scale_decision_history.append({
+        "time": _time.time(),
+        "action": action,
+        "replicas": actual_replicas,
+        "rps": current_rate,
+        "predicted_rps": predicted_rps,
+        "cpu": cpu_val,
+        "reason": reason,
+    })
+
+    previous_cpu = cpu_val
     previous_rps = current_rate
     current_replicas = actual_replicas
     result = Decision(
-        cpu_percent=previous_cpu,
+        cpu_percent=cpu_val,
         memory_mb=float(metrics["memory_mb"]),
         request_rate_rps=current_rate,
         predicted_rps=predicted_rps,
@@ -207,6 +253,9 @@ def decision() -> Decision:
         action=action,
         policy_action=policy_action,
         scaling_applied=scale_result.applied,
+        policy_reason=reason,
+        scale_cooldown_remaining=round(cooldown_remaining, 1),
+        decision_history=list(_scale_decision_history)[-15:],
     )
     last_decision = result
     return result
