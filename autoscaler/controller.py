@@ -234,14 +234,16 @@ def decision() -> Decision:
         reason = f"Scaling Cooldown active ({cooldown_remaining:.0f}s left) -> Holding {observed_replicas} pods to prevent oscillation"
 
     try:
-        scale_result = scaler.scale(desired)
-        actual_replicas = scale_result.replicas if scale_result.applied else current_replicas
+        if desired != observed_replicas:
+            scale_result = scaler.scale(desired)
+            actual_replicas = scale_result.replicas if scale_result.applied else current_replicas
+            if scale_result.applied:
+                _last_scale_time = _time.monotonic()
+        else:
+            actual_replicas = current_replicas
+            scale_result = type("ScaleResultHolder", (), {"applied": False})()
     except (OSError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=f"Kubernetes scaling failed: {exc}") from exc
-
-    # Update cooldown timestamp when a scale actually happened
-    if scale_result.applied:
-        _last_scale_time = _time.monotonic()
 
     # Record decision in history ring buffer
     _scale_decision_history.append({
