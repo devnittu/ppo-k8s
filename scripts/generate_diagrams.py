@@ -40,24 +40,24 @@ def generate_architecture_diagram(output_path="/tmp/fig1_arch.png"):
     draw_box(2, 30, 18, 14, "Poisson inter-arrival\nHTTP traffic generator", "#0f172a", "#0284c7", bold_title="Workload Generator")
 
     # 2. Kubernetes Service
-    draw_box(26, 30, 20, 14, "iptables / kube-proxy\nRound-robin balance", "#0f172a", "#3b82f6", bold_title="K8s Service (:8001)")
+    draw_box(26, 30, 20, 14, "iptables / kube-proxy\nRound-robin balance", "#0f172a", "#3b82f6", bold_title="K8s Service (:30081)")
 
-    # 3. Pods
-    draw_box(52, 38, 14, 8, "FastAPI + Todo App", "#1e1b4b", "#6366f1", bold_title="Pod 1 (Leader)")
-    draw_box(52, 28, 14, 8, "FastAPI + Todo App", "#1e1b4b", "#6366f1", bold_title="Pod 2 (Scaled)")
-    draw_box(52, 18, 14, 8, "FastAPI + Todo App", "#1e1b4b", "#6366f1", bold_title="Pod 3 (Scaled)")
+    # 3. Pods (Isolated in K8s namespace)
+    draw_box(52, 38, 16, 8, "TaskFlow Microservice\n(100m CPU / 64Mi RAM)", "#1e1b4b", "#6366f1", bold_title="Pod 1 (Leader)")
+    draw_box(52, 28, 16, 8, "TaskFlow Microservice\n(100m CPU / 64Mi RAM)", "#1e1b4b", "#6366f1", bold_title="Pod 2 (Scaled)")
+    draw_box(52, 18, 16, 8, "TaskFlow Microservice\n(100m CPU / 64Mi RAM)", "#1e1b4b", "#6366f1", bold_title="Pod 3 (Scaled)")
 
-    # 4. Prometheus
-    draw_box(72, 28, 24, 14, "Scrapes pods every 5s\navg(cpu), sum(rps)", "#451a03", "#f97316", bold_title="Prometheus (:9090)")
+    # 4. Prometheus (Host Daemon)
+    draw_box(74, 28, 22, 14, "Native Host Daemon\nScrapes pods via K8s SD", "#451a03", "#f97316", bold_title="Prometheus (:9090)")
 
-    # 5. Ridge Forecaster
+    # 5. Ridge Forecaster (Host Process)
     draw_box(50, 2, 20, 11, "Multi-step Horizon (H=3)\nPredicts t+1, t+2, t+3", "#14532d", "#22c55e", bold_title="Ridge Forecaster")
 
-    # 6. PPO Controller
+    # 6. PPO Controller (Host Process)
     draw_box(22, 2, 22, 11, "Reinforcement Learning\nAction: scale_up/hold/down", "#3b0764", "#a855f7", bold_title="PPO Controller (:8003)")
 
     # 7. K3s API Adapter
-    draw_box(2, 2, 16, 11, "Patches replicas\napps/v1 Deployments", "#1f2937", "#64748b", bold_title="K8s Scaler")
+    draw_box(2, 2, 16, 11, "Patches replicas\nvia ~/.kube/config", "#1f2937", "#64748b", bold_title="K8s API Scaler")
 
     # Connect arrows
     draw_arrow(20, 37, 26, 37, "HTTP /work")
