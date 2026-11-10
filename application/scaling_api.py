@@ -1,4 +1,4 @@
-"""Kubernetes demo workload service with interactive Todo web app and Prometheus metrics."""
+"""Modern task management demo web application with Prometheus metrics."""
 
 import html
 import os
@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Predictive Autoscaling Demo Application", version="2.5.0")
+app = FastAPI(title="TaskFlow Demo Application", version="1.0.0")
 started_at = monotonic()
 request_count = 0
 request_times: deque[float] = deque(maxlen=2000)
@@ -29,7 +29,7 @@ try:
 except Exception:
     POD_IP = "127.0.0.1"
 
-# Background CPU tracker - averages over last 5 seconds
+# Background CPU tracker
 _cpu_samples: deque[float] = deque(maxlen=10)
 _cpu_lock = threading.Lock()
 _last_cpu = 0.0
@@ -53,40 +53,46 @@ _cpu_thread = threading.Thread(target=_cpu_tracker, daemon=True)
 _cpu_thread.start()
 process.cpu_percent(interval=None)
 
-# In-memory Todo store
+# In-memory realistic task store
 _todo_lock = threading.Lock()
 _todos = [
     {
         "id": 1,
-        "title": "Deploy PPO Autoscaler with Multi-step Ridge Forecast",
-        "category": "Deployment",
+        "title": "Review product roadmap and quarterly milestones",
+        "category": "Work",
         "completed": True,
-        "created_at": "09:00:15",
+        "created_at": "09:00",
     },
     {
         "id": 2,
-        "title": "Verify Kubernetes iptables load balancing across scaled pods",
-        "category": "Network",
+        "title": "Design interactive customer onboarding walkthrough",
+        "category": "Design",
         "completed": True,
-        "created_at": "09:15:30",
+        "created_at": "09:30",
     },
     {
         "id": 3,
-        "title": "Observe proactive pod pre-warming before traffic surge arrives",
-        "category": "Autoscaling",
+        "title": "Prepare financial summary for leadership meeting",
+        "category": "Finance",
         "completed": False,
-        "created_at": "09:30:00",
+        "created_at": "10:15",
     },
     {
         "id": 4,
-        "title": "Benchmark latency staying under 20ms SLO under high concurrency",
-        "category": "Performance",
+        "title": "Schedule team sync and weekly backlog grooming",
+        "category": "Work",
         "completed": False,
-        "created_at": "09:45:00",
+        "created_at": "11:00",
+    },
+    {
+        "id": 5,
+        "title": "Order replacement mechanical keyboard switches",
+        "category": "Personal",
+        "completed": False,
+        "created_at": "12:30",
     },
 ]
-_next_id = 5
-_recent_requests: deque[dict] = deque(maxlen=15)
+_next_id = 6
 
 app.add_middleware(
     CORSMiddleware,
@@ -101,19 +107,12 @@ def _trim(now: float) -> None:
         request_times.popleft()
 
 
-def _record_request(action: str, started: float, status: str = "200 OK") -> float:
+def _record_request(started: float) -> float:
     global request_count
     elapsed = (monotonic() - started) * 1000.0
     request_count += 1
     request_times.append(started)
     latencies_ms.append(elapsed)
-    _recent_requests.append({
-        "time": datetime.now().strftime("%H:%M:%S"),
-        "action": action,
-        "pod": POD_NAME,
-        "latency_ms": round(elapsed, 2),
-        "status": status,
-    })
     return elapsed
 
 
@@ -133,7 +132,7 @@ class WorkloadConfig(BaseModel):
 
 class TodoCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    category: str = Field(default="General", max_length=50)
+    category: str = Field(default="Work", max_length=50)
 
 
 class BatchTaskRequest(BaseModel):
@@ -141,130 +140,382 @@ class BatchTaskRequest(BaseModel):
     cpu_work_ms: float = Field(default=5.0, ge=0.0, le=50.0)
 
 
-# ─── Web Frontend (Todo App) ────────────────────────────────────────────────
+# ─── Web Frontend (Clean Demo App) ───────────────────────────────────────────
 TODO_HTML = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cloud Tasks | Scaled Kubernetes Demo Service</title>
+<title>TaskFlow &mdash; Modern Task Manager</title>
 <style>
-:root{--bg:#090d16;--panel:#111827;--line:#1f2937;--text:#f3f4f6;--muted:#9ca3af;--blue:#3b82f6;--cyan:#06b6d4;--green:#10b981;--amber:#f59e0b;--red:#ef4444;--purple:#8b5cf6}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:radial-gradient(circle at 50% 0,#1e293b 0,#090d16 65%);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif;min-height:100vh;padding:24px}
-.container{max-width:960px;margin:0 auto}
-.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px}
-.logo-title{display:flex;align-items:center;gap:12px}
-.logo-icon{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--cyan),var(--blue));display:grid;place-items:center;font-weight:900;font-size:18px;color:#07111d}
-h1{font-size:1.5rem;font-weight:800;letter-spacing:-.02em}
-.subtitle{color:var(--muted);font-size:.82rem}
-.nav-link{display:inline-flex;align-items:center;gap:6px;background:#1e293b;border:1px solid var(--line);color:var(--cyan);text-decoration:none;padding:7px 14px;border-radius:8px;font-size:.82rem;font-weight:600;transition:all .15s}
-.nav-link:hover{background:#334155;border-color:var(--cyan)}
+:root {
+  --bg: #090d16;
+  --panel: #111827;
+  --panel-hover: #182234;
+  --line: #1f2937;
+  --line-light: #374151;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --blue: #3b82f6;
+  --cyan: #06b6d4;
+  --green: #10b981;
+  --amber: #f59e0b;
+  --rose: #f43f5e;
+  --purple: #8b5cf6;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: radial-gradient(circle at 50% 0, #1e293b 0, #090d16 65%);
+  color: var(--text);
+  font: 14px/1.5 Inter, system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+  padding: 32px 16px;
+}
+.container { max-width: 760px; margin: 0 auto; }
 
-/* Pod Banner */
-.pod-banner{background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #3730a3;border-radius:12px;padding:16px 20px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;align-items:center}
-.pod-stat{display:flex;flex-direction:column}
-.pod-label{color:#a5b4fc;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
-.pod-val{font-size:1.15rem;font-weight:750;display:flex;align-items:center;gap:6px}
-.pod-badge{background:#4338ca;color:#e0e7ff;padding:3px 8px;border-radius:6px;font-family:monospace;font-size:.82rem;font-weight:700}
-.pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #10b98133;animation:pulse 2s infinite}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 3px #10b98133}50%{box-shadow:0 0 0 6px #10b98111}}
+/* Header */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.logo-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.logo-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--cyan), var(--blue));
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 20px;
+  color: #07111d;
+  box-shadow: 0 4px 14px rgba(6, 182, 212, 0.25);
+}
+h1 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; }
+.subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
 
-/* Controls & Add */
-.panel{background:#111827;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:20px}
-.add-form{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
-.input{flex:1;min-width:200px;background:#1f2937;border:1px solid #374151;color:var(--text);padding:10px 14px;border-radius:8px;font-size:.9rem}
-.input:focus{outline:none;border-color:var(--cyan)}
-.select{background:#1f2937;border:1px solid #374151;color:var(--text);padding:10px 14px;border-radius:8px;font-size:.85rem}
-.btn{background:var(--cyan);color:#07111d;border:0;padding:10px 18px;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:opacity .15s}
-.btn:hover{opacity:.9}
-.btn-batch{background:linear-gradient(135deg,var(--purple),var(--blue));color:#fff}
-.btn-surge{background:linear-gradient(135deg,var(--amber),var(--red));color:#fff}
+/* Stats Bar */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.stat-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.stat-num {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.stat-num.active { color: var(--cyan); }
+.stat-num.completed { color: var(--green); }
 
-.action-bar{display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid #1f2937;flex-wrap:wrap;gap:10px}
-.filters{display:flex;gap:6px}
-.filter-btn{background:transparent;border:0;color:var(--muted);padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.8rem;font-weight:600}
-.filter-btn.active{background:#1f2937;color:var(--cyan)}
+/* Progress Card */
+.progress-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.progress-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.progress-track {
+  width: 100%;
+  height: 8px;
+  background: #1f2937;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  width: 0%;
+  transition: width 0.3s ease;
+}
 
-/* Todo Items */
-.todo-list{display:flex;flex-direction:column;gap:8px}
-.todo-item{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#182234;border:1px solid #1f2937;border-radius:9px;transition:border-color .15s}
-.todo-item:hover{border-color:#334155}
-.todo-item.done{opacity:.55}
-.todo-left{display:flex;align-items:center;gap:12px;flex:1}
-.checkbox{width:18px;height:18px;accent-color:var(--cyan);cursor:pointer}
-.todo-text{font-size:.92rem;font-weight:500}
-.todo-item.done .todo-text{text-decoration:line-through}
-.tag{font-size:.7rem;padding:2px 7px;border-radius:4px;font-weight:700;background:#1f2937;color:var(--muted)}
-.tag.Deployment{background:#1e3a5f;color:#60a5fa}
-.tag.Network{background:#134e4a;color:#2dd4bf}
-.tag.Autoscaling{background:#3b1e54;color:#c084fc}
-.tag.Performance{background:#451a03;color:#fb923c}
-.tag.Workload{background:#3f2c00;color:#facc15}
-.todo-right{display:flex;align-items:center;gap:12px}
-.todo-time{font-size:.75rem;color:var(--muted);font-family:monospace}
-.del-btn{background:transparent;border:0;color:#6b7280;cursor:pointer;font-size:16px;padding:2px 6px;border-radius:4px}
-.del-btn:hover{color:var(--red)}
+/* Main Panel */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
 
-/* Request Log Console */
-.log-panel{background:#0b0f19;border:1px solid #1f2937;border-radius:12px;padding:16px}
-.log-title{font-size:.8rem;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:10px;display:flex;justify-content:space-between}
-.log-table{width:100%;border-collapse:collapse;font-size:.78rem;font-family:ui-monospace,monospace}
-.log-table th{text-align:left;color:var(--muted);padding:6px 8px;border-bottom:1px solid #1f2937}
-.log-table td{padding:6px 8px;border-bottom:1px solid #141c2c}
-.log-pod{color:var(--cyan);font-weight:700}
-.log-lat{color:var(--green)}
-.log-lat.warn{color:var(--amber)}
-.empty-state{text-align:center;padding:30px 0;color:var(--muted);font-size:.9rem}
+/* Add Form */
+.add-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.input {
+  flex: 1;
+  min-width: 220px;
+  background: #1f2937;
+  border: 1px solid var(--line-light);
+  color: var(--text);
+  padding: 11px 16px;
+  border-radius: 9px;
+  font-size: 0.92rem;
+  transition: border-color 0.15s;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+.select {
+  background: #1f2937;
+  border: 1px solid var(--line-light);
+  color: var(--text);
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.select:focus { outline: none; border-color: var(--cyan); }
+.btn {
+  background: var(--cyan);
+  color: #07111d;
+  border: 0;
+  padding: 11px 20px;
+  border-radius: 9px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+.btn:hover {
+  background: #22d3ee;
+  transform: translateY(-1px);
+}
+.btn-subtle {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+.btn-subtle:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+/* Action & Filter Bar */
+.action-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.filters { display: flex; gap: 6px; }
+.filter-btn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+.filter-btn:hover { color: var(--text); }
+.filter-btn.active {
+  background: #1f2937;
+  color: var(--cyan);
+}
+
+/* Todo List */
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.todo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: var(--panel-hover);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition: all 0.15s ease;
+}
+.todo-item:hover {
+  border-color: #374151;
+  transform: translateX(2px);
+}
+.todo-item.done {
+  opacity: 0.55;
+}
+.todo-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+}
+.checkbox {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--cyan);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.todo-text {
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--text);
+  transition: all 0.15s;
+}
+.todo-item.done .todo-text {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.tag {
+  font-size: 0.72rem;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.tag.Work { background: #1e3a5f; color: #60a5fa; }
+.tag.Personal { background: #064e3b; color: #34d399; }
+.tag.Design { background: #3b1e54; color: #c084fc; }
+.tag.Finance { background: #451a03; color: #fb923c; }
+.tag.Urgent { background: #4c0519; color: #fb7185; }
+.todo-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.todo-time {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.del-btn {
+  background: transparent;
+  border: 0;
+  color: #6b7280;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 4px;
+  transition: color 0.15s;
+}
+.del-btn:hover { color: var(--rose); }
+.empty-state {
+  text-align: center;
+  padding: 40px 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* Footer */
+.footer {
+  text-align: center;
+  margin-top: 24px;
+  color: #6b7280;
+  font-size: 0.8rem;
+}
 </style>
 </head>
 <body>
 <div class="container">
+  <!-- Header -->
   <div class="header">
     <div class="logo-title">
       <div class="logo-icon">&#10003;</div>
       <div>
-        <h1>Cloud Tasks Microservice</h1>
-        <div class="subtitle">Horizontally Scaled Workload Application &middot; Kubernetes PPO Demo</div>
+        <h1>TaskFlow</h1>
+        <div class="subtitle">Streamlined Daily Tasks &amp; Project Workspace</div>
       </div>
     </div>
-    <a href="http://172.21.230.214:30082/" target="_blank" class="nav-link">&#128202; Autoscaler Operations Dashboard &rarr;</a>
   </div>
 
-  <!-- Live Pod Identity Banner -->
-  <div class="pod-banner">
-    <div class="pod-stat">
-      <span class="pod-label">Served By Pod</span>
-      <span class="pod-val"><span class="pulse-dot"></span><span id="pod-id" class="pod-badge">loading...</span></span>
+  <!-- Stats Grid -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <span class="stat-label">Total Tasks</span>
+      <span class="stat-num" id="stat-total">0</span>
     </div>
-    <div class="pod-stat">
-      <span class="pod-label">Pod IP</span>
-      <span class="pod-val" id="pod-ip">&mdash;</span>
+    <div class="stat-card">
+      <span class="stat-label">Active</span>
+      <span class="stat-num active" id="stat-active">0</span>
     </div>
-    <div class="pod-stat">
-      <span class="pod-label">Pod Latency</span>
-      <span class="pod-val" id="pod-lat">&mdash;</span>
+    <div class="stat-card">
+      <span class="stat-label">Completed</span>
+      <span class="stat-num completed" id="stat-completed">0</span>
     </div>
-    <div class="pod-stat">
-      <span class="pod-label">Handled by this Pod</span>
-      <span class="pod-val" id="pod-reqs">&mdash;</span>
-    </div>
-    <div class="pod-stat">
-      <span class="pod-label">Pod CPU Load</span>
-      <span class="pod-val" id="pod-cpu">&mdash;</span>
+    <div class="stat-card">
+      <span class="stat-label">Progress</span>
+      <span class="stat-num" id="stat-pct">0%</span>
     </div>
   </div>
 
-  <!-- Main Todo Panel -->
+  <!-- Progress Bar -->
+  <div class="progress-card">
+    <div class="progress-header">
+      <span>Task Completion</span>
+      <span id="progress-text">0 of 0 completed</span>
+    </div>
+    <div class="progress-track">
+      <div id="progress-fill" class="progress-fill"></div>
+    </div>
+  </div>
+
+  <!-- Main Panel -->
   <div class="panel">
     <form class="add-form" onsubmit="event.preventDefault(); addTodo();">
-      <input id="new-title" class="input" type="text" placeholder="Add a new cloud operational task..." required>
+      <input id="new-title" class="input" type="text" placeholder="What needs to be done today?" required>
       <select id="new-cat" class="select">
-        <option value="Deployment">Deployment</option>
-        <option value="Autoscaling">Autoscaling</option>
-        <option value="Performance">Performance</option>
-        <option value="Network">Network</option>
-        <option value="Workload">Workload</option>
+        <option value="Work">Work</option>
+        <option value="Personal">Personal</option>
+        <option value="Design">Design</option>
+        <option value="Finance">Finance</option>
+        <option value="Urgent">Urgent</option>
       </select>
       <button type="submit" class="btn">&#43; Add Task</button>
     </form>
@@ -275,55 +526,20 @@ h1{font-size:1.5rem;font-weight:800;letter-spacing:-.02em}
         <button class="filter-btn" onclick="setFilter('active', this)">Active</button>
         <button class="filter-btn" onclick="setFilter('completed', this)">Completed</button>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-batch" onclick="triggerBatch(10)">&#9889; Batch Work (10 Tasks)</button>
-        <button class="btn btn-surge" onclick="triggerSurge()">&#128293; Simulate 80 RPS Surge</button>
-      </div>
+      <button class="btn-subtle" onclick="clearCompleted()">Clear Completed</button>
     </div>
 
-    <div id="todo-list" class="todo-list" style="margin-top:16px;"></div>
+    <div id="todo-list" class="todo-list"></div>
   </div>
 
-  <!-- Request Routing Audit Log -->
-  <div class="log-panel">
-    <div class="log-title">
-      <span>Live Request Routing &amp; Load Balancing Log</span>
-      <span style="font-weight:normal;color:#6b7280;">Updates dynamically on every interaction</span>
-    </div>
-    <table class="log-table">
-      <thead>
-        <tr>
-          <th>Time</th>
-          <th>Action</th>
-          <th>Responding Pod</th>
-          <th>Latency</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody id="log-body">
-        <tr><td colspan="5" class="empty-state">Loading routing data...</td></tr>
-      </tbody>
-    </table>
+  <div class="footer">
+    TaskFlow Demo &bull; Fast, Minimalist Productivity
   </div>
 </div>
 
 <script>
 let currentFilter = 'all';
 let todosData = [];
-
-async function fetchInfo() {
-  try {
-    const res = await fetch('/api/info');
-    if (!res.ok) return;
-    const data = await res.json();
-    document.getElementById('pod-id').textContent = data.pod_name;
-    document.getElementById('pod-ip').textContent = data.pod_ip;
-    document.getElementById('pod-lat').textContent = (data.latency_ms || 0).toFixed(1) + ' ms';
-    document.getElementById('pod-reqs').textContent = data.request_count + ' reqs';
-    document.getElementById('pod-cpu').textContent = (data.cpu_percent || 0).toFixed(1) + '%';
-    renderLogs(data.recent_requests || []);
-  } catch (e) {}
-}
 
 async function loadTodos() {
   try {
@@ -332,8 +548,22 @@ async function loadTodos() {
     const data = await res.json();
     todosData = data.todos || [];
     renderTodos();
-    fetchInfo();
+    updateStats();
   } catch (e) {}
+}
+
+function updateStats() {
+  const total = todosData.length;
+  const completed = todosData.filter(t => t.completed).length;
+  const active = total - completed;
+  const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-active').textContent = active;
+  document.getElementById('stat-completed').textContent = completed;
+  document.getElementById('stat-pct').textContent = pct + '%';
+  document.getElementById('progress-text').textContent = `${completed} of ${total} completed`;
+  document.getElementById('progress-fill').style.width = pct + '%';
 }
 
 function renderTodos() {
@@ -345,7 +575,7 @@ function renderTodos() {
   });
 
   if (!filtered.length) {
-    container.innerHTML = '<div class="empty-state">No tasks matching filter.</div>';
+    container.innerHTML = '<div class="empty-state">&#10024; No tasks found. Add a new task above!</div>';
     return;
   }
 
@@ -354,30 +584,13 @@ function renderTodos() {
       <div class="todo-left">
         <input type="checkbox" class="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})">
         <span class="todo-text">${escapeHtml(t.title)}</span>
-        <span class="tag ${t.category}">${t.category}</span>
+        <span class="tag ${t.category || 'Work'}">${escapeHtml(t.category || 'Work')}</span>
       </div>
       <div class="todo-right">
         <span class="todo-time">${t.created_at || ''}</span>
-        <button class="del-btn" title="Delete" onclick="deleteTodo(${t.id})">&times;</button>
+        <button class="del-btn" title="Delete task" onclick="deleteTodo(${t.id})">&times;</button>
       </div>
     </div>
-  `).join('');
-}
-
-function renderLogs(logs) {
-  const tbody = document.getElementById('log-body');
-  if (!logs.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No requests recorded yet.</td></tr>';
-    return;
-  }
-  tbody.innerHTML = logs.slice().reverse().map(l => `
-    <tr>
-      <td>${l.time}</td>
-      <td><strong>${escapeHtml(l.action)}</strong></td>
-      <td class="log-pod">${escapeHtml(l.pod)}</td>
-      <td class="log-lat ${l.latency_ms > 20 ? 'warn' : ''}">${l.latency_ms} ms</td>
-      <td><span style="color:#10b981;">${l.status}</span></td>
-    </tr>
   `).join('');
 }
 
@@ -411,25 +624,10 @@ async function deleteTodo(id) {
   } catch (e) {}
 }
 
-async function triggerBatch(count) {
+async function clearCompleted() {
   try {
-    const res = await fetch('/api/todos/batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ count, cpu_work_ms: 5.0 })
-    });
+    const res = await fetch('/api/todos/clear-completed', { method: 'POST' });
     if (res.ok) loadTodos();
-  } catch (e) {}
-}
-
-async function triggerSurge() {
-  alert('Triggering 80 RPS traffic surge to demonstrate Kubernetes scaling! Check the Operations Dashboard to watch the pods scale up.');
-  try {
-    await fetch('http://172.21.230.214:30082/api/workload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scenario: 'spike', rate: 80, cpu_work_ms: 5.0, duration_seconds: 40 })
-    });
   } catch (e) {}
 }
 
@@ -444,9 +642,7 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// Initial load + periodic polling to show round-robin load distribution
 loadTodos();
-setInterval(fetchInfo, 2500);
 </script>
 </body>
 </html>
@@ -458,32 +654,13 @@ async def todo_web_page():
     return HTMLResponse(content=TODO_HTML)
 
 
-@app.get("/api/info")
-async def pod_info() -> dict[str, object]:
-    now = monotonic()
-    _trim(now)
-    with _cpu_lock:
-        cpu = _last_cpu
-    recent = list(latencies_ms)
-    return {
-        "pod_name": POD_NAME,
-        "pod_ip": POD_IP,
-        "request_count": request_count,
-        "cpu_percent": round(cpu, 2),
-        "memory_mb": round(process.memory_info().rss / 1024 / 1024, 2),
-        "latency_ms": round(sum(recent) / len(recent), 2) if recent else 0.0,
-        "uptime_seconds": round(now - started_at, 1),
-        "recent_requests": list(_recent_requests),
-    }
-
-
 @app.get("/api/todos")
 async def get_todos() -> dict[str, object]:
     started = monotonic()
     _burn_cpu(max(1.0, cpu_work_ms))
-    _record_request("GET /api/todos", started)
+    _record_request(started)
     with _todo_lock:
-        return {"todos": list(_todos), "pod": POD_NAME}
+        return {"todos": list(_todos)}
 
 
 @app.post("/api/todos")
@@ -497,12 +674,12 @@ async def add_todo(item: TodoCreate) -> dict[str, object]:
             "title": html.escape(item.title),
             "category": html.escape(item.category),
             "completed": False,
-            "created_at": datetime.now().strftime("%H:%M:%S"),
+            "created_at": datetime.now().strftime("%H:%M"),
         }
         _next_id += 1
         _todos.append(new_todo)
-    _record_request(f"POST /api/todos ({item.category})", started)
-    return {"todo": new_todo, "pod": POD_NAME}
+    _record_request(started)
+    return {"todo": new_todo}
 
 
 @app.post("/api/todos/{todo_id}/toggle")
@@ -513,9 +690,9 @@ async def toggle_todo(todo_id: int) -> dict[str, object]:
         for t in _todos:
             if t["id"] == todo_id:
                 t["completed"] = not t["completed"]
-                _record_request(f"TOGGLE todo #{todo_id}", started)
-                return {"todo": t, "pod": POD_NAME}
-    raise HTTPException(status_code=404, detail="Todo not found")
+                _record_request(started)
+                return {"todo": t}
+    raise HTTPException(status_code=404, detail="Task not found")
 
 
 @app.delete("/api/todos/{todo_id}")
@@ -526,25 +703,34 @@ async def delete_todo(todo_id: int) -> dict[str, object]:
         for i, t in enumerate(_todos):
             if t["id"] == todo_id:
                 _todos.pop(i)
-                _record_request(f"DELETE todo #{todo_id}", started)
-                return {"status": "deleted", "id": todo_id, "pod": POD_NAME}
-    raise HTTPException(status_code=404, detail="Todo not found")
+                _record_request(started)
+                return {"status": "deleted", "id": todo_id}
+    raise HTTPException(status_code=404, detail="Task not found")
+
+
+@app.post("/api/todos/clear-completed")
+async def clear_completed() -> dict[str, object]:
+    started = monotonic()
+    _burn_cpu(max(2.0, cpu_work_ms))
+    with _todo_lock:
+        _todos[:] = [t for t in _todos if not t["completed"]]
+    _record_request(started)
+    return {"status": "cleared"}
 
 
 @app.post("/api/todos/batch")
 async def batch_todos(req: BatchTaskRequest) -> dict[str, object]:
     started = monotonic()
     _burn_cpu(req.count * req.cpu_work_ms)
-    elapsed = _record_request(f"BATCH ({req.count} items)", started)
+    elapsed = _record_request(started)
     return {
         "status": "processed",
         "processed_count": req.count,
-        "pod": POD_NAME,
         "latency_ms": round(elapsed, 2),
     }
 
 
-# ─── Workload / Kubernetes Endpoints ─────────────────────────────────────────
+# ─── Workload / Metrics Endpoints (Autonomous Autoscaler Infrastructure) ────
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -562,8 +748,8 @@ def work() -> dict[str, object]:
     started = monotonic()
     if cpu_work_ms > 0:
         _burn_cpu(cpu_work_ms)
-    _record_request("POST /work", started)
-    return {"status": "processed", "cpu_work_ms": str(cpu_work_ms), "pod": POD_NAME}
+    _record_request(started)
+    return {"status": "processed", "cpu_work_ms": str(cpu_work_ms)}
 
 
 @app.get("/metrics")
