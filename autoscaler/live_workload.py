@@ -31,7 +31,7 @@ def run(
             1, round(generate_rate(scenario, interval, random.Random(seed + interval)))
         )
         deadline = time.monotonic() + 1
-        with ThreadPoolExecutor(max_workers=min(rate, 100)) as executor:
+        with ThreadPoolExecutor(max_workers=min(rate, 600)) as executor:
             futures = [executor.submit(send_request) for _ in range(rate)]
             for future in futures:
                 future.result()

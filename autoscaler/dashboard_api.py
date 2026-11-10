@@ -26,13 +26,13 @@ app = FastAPI(title="Autoscaling Live Dashboard", version="2.0.0")
 workload_thread: threading.Thread | None = None
 workload_stop = threading.Event()
 workload_state: dict[str, object] = {"running": False, "scenario": None, "rate": 0}
-WORKLOAD_MAX_WORKERS = 200
+WORKLOAD_MAX_WORKERS = 600
 current_mode: str = "forecasting_ppo"
 
 
 class WorkloadRequest(BaseModel):
     scenario: str = Field(pattern="^(steady|spike|ramp|periodic)$")
-    rate: int | None = Field(default=None, ge=1, le=500)
+    rate: int | None = Field(default=None, ge=1, le=1000)
     duration_seconds: int = Field(default=120, ge=1, le=3600)
     cpu_work_ms: float = Field(default=25, ge=0, le=500)
 
@@ -77,19 +77,38 @@ def _run_workload(request: WorkloadRequest) -> None:
                 # we spread them across the 1-second window using exponential inter-arrivals.
                 interval_duration = 1.0
                 if target_rate > 0:
-                    inter_arrival = interval_duration / target_rate  # avg seconds between requests
-                    next_send = loop_start
-                    for _ in range(target_rate):
-                        if workload_stop.is_set():
-                            break
-                        now = time.monotonic()
-                        # Poisson process: exponentially distributed inter-arrival times
-                        jitter = random.expovariate(1.0 / inter_arrival) if inter_arrival > 0 else 0
-                        next_send = max(now, next_send + jitter)
-                        sleep_needed = next_send - time.monotonic()
-                        if sleep_needed > 0:
-                            time.sleep(sleep_needed)
-                        executor.submit(send_request)
+                    if target_rate <= 60:
+                        # For moderate rates: fine-grained Poisson inter-arrival jitter
+                        inter_arrival = interval_duration / target_rate
+                        next_send = loop_start
+                        for _ in range(target_rate):
+                            if workload_stop.is_set():
+                                break
+                            now = time.monotonic()
+                            jitter = random.expovariate(1.0 / inter_arrival) if inter_arrival > 0 else 0
+                            next_send = max(now, next_send + jitter)
+                            sleep_needed = next_send - time.monotonic()
+                            if sleep_needed > 0:
+                                time.sleep(sleep_needed)
+                            executor.submit(send_request)
+                    else:
+                        # For high rates (>60 RPS): slice into 20 sub-intervals (50ms each)
+                        # to bypass OS time.sleep() resolution limits (~2ms)
+                        slices = 20
+                        chunk = target_rate // slices
+                        rem = target_rate % slices
+                        slice_duration = interval_duration / slices
+                        for s_idx in range(slices):
+                            if workload_stop.is_set():
+                                break
+                            s_start = time.monotonic()
+                            count = chunk + (1 if s_idx < rem else 0)
+                            for _ in range(count):
+                                executor.submit(send_request)
+                            s_elapsed = time.monotonic() - s_start
+                            s_rem = slice_duration - s_elapsed
+                            if s_rem > 0:
+                                time.sleep(s_rem)
 
                 interval += 1
                 # Wait for remainder of the 1-second window before next burst

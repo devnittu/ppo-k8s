@@ -196,10 +196,10 @@ h1{font-size:clamp(1.3rem,2vw,1.8rem);letter-spacing:-.03em;font-weight:800}
         <div id="kpi-mode" class="kpi-value" style="font-size:1.1rem;margin-top:10px">&mdash;</div>
         <div id="kpi-source" class="kpi-meta">&mdash;</div>
       </article>
-      <article class="panel kpi c-red">
-        <div class="kpi-label">SLO Violations</div>
+      <article class="panel kpi c-red" style="cursor:pointer;" onclick="sloViolations=0; setText('kpi-violations', 0);" title="Click to reset violation counter">
+        <div class="kpi-label">SLO Violations (Click to reset)</div>
         <div id="kpi-violations" class="kpi-value">0</div>
-        <div class="kpi-meta">total breaches</div>
+        <div class="kpi-meta">total breaches (SLO &gt;20ms)</div>
       </article>
     </div>
 
@@ -652,6 +652,8 @@ async function startWorkload() {
     duration_seconds: Number($('duration-input').value)
   };
   $('ctrl-msg').textContent = 'Starting workload…';
+  sloViolations = 0;
+  setText('kpi-violations', 0);
   try {
     const res = await fetch('/api/workload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) throw Error(await res.text());

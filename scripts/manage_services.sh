@@ -88,6 +88,8 @@ start_all() {
   KUBE_IN_CLUSTER="false" \
   K8S_NAMESPACE="autoscaling-demo" \
   K8S_DEPLOYMENT="demo-app" \
+  MAX_REPLICAS="6" \
+  MAX_REQUEST_RATE="600" \
   MODEL_PATH="$ROOT/results/ppo_sb3.zip" \
   FORECAST_ALPHA="100.0" \
   FORECAST_LAGS="6" \
