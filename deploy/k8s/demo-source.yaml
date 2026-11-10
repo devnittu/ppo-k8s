@@ -20,8 +20,9 @@ spec:
             - pip install --no-cache-dir fastapi uvicorn psutil && uvicorn application.scaling_api:app --host 0.0.0.0 --port 8001
           env:
             - {name: PYTHONPATH, value: /app}
+            - {name: CPU_WORK_MS, value: "8"}
           resources:
-            requests: {cpu: 50m, memory: 64Mi}
+            requests: {cpu: 100m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
           readinessProbe:
             httpGet: {path: /health, port: 8001}
@@ -84,6 +85,9 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 3
             failureThreshold: 40
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 1024Mi}
           volumeMounts:
             - {name: autoscaler, mountPath: /app/autoscaler}
             - {name: model, mountPath: /app/results}
@@ -133,6 +137,9 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 3
             failureThreshold: 40
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
           volumeMounts:
             - {name: autoscaler, mountPath: /app/autoscaler}
             - {name: web, mountPath: /app/web}

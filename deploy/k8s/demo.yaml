@@ -49,6 +49,12 @@ spec:
         - name: app
           image: autoscaler-demo/application:dev
           imagePullPolicy: IfNotPresent
+          env:
+            - {name: PYTHONPATH, value: /app}
+            - {name: CPU_WORK_MS, value: "8"}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
           ports: [{containerPort: 8001}]
 ---
 apiVersion: v1

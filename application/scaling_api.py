@@ -22,7 +22,7 @@ request_times: deque[float] = deque(maxlen=2000)
 latencies_ms: deque[float] = deque(maxlen=2000)
 process = psutil.Process()
 RATE_WINDOW_SECONDS = 10
-cpu_work_ms = float(os.getenv("CPU_WORK_MS", "0"))
+cpu_work_ms = float(os.getenv("CPU_WORK_MS", "8.0"))
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 try:
     POD_IP = socket.gethostbyname(POD_NAME)
