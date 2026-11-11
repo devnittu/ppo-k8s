@@ -103,27 +103,31 @@ start_all() {
   PROMETHEUS_URL="http://127.0.0.1:9090" \
   start_service "dashboard" "$PYTHON" -m uvicorn autoscaler.dashboard_api:app --host 0.0.0.0 --port 8002
 
+  # 4. Demo Port Proxy (Port 30081 - bridges K8s NodePort to Windows localhost)
+  start_service "demo-proxy" "$PYTHON" "$ROOT/scripts/port_proxy.py" 30081 30081 127.0.0.1
+
   echo ""
   echo "All services active:"
-  echo " - Prometheus Engine: http://127.0.0.1:9090/"
-  echo " - PPO Controller:    http://127.0.0.1:8003/decision"
-  echo " - Operations UI:     http://127.0.0.1:8002/"
-  echo " - Demo App (K8s):    http://127.0.0.1:30081/"
+  echo " - Prometheus Engine:     http://127.0.0.1:9090/ (or http://localhost:9090/)"
+  echo " - PPO Controller:        http://127.0.0.1:8003/decision"
+  echo " - Operations UI:         http://127.0.0.1:8002/ (or http://localhost:8002/)"
+  echo " - Demo App (K8s Proxy):  http://127.0.0.1:30081/ (or http://localhost:30081/)"
 }
 
 stop_all() {
   echo "=== Stopping Services ==="
+  stop_service "demo-proxy"
   stop_service "dashboard"
   stop_service "controller"
   stop_service "prometheus"
-  # Clean up any orphan uvicorn processes if necessary
   pkill -f "uvicorn autoscaler.dashboard_api:app" 2>/dev/null || true
   pkill -f "uvicorn autoscaler.controller:app" 2>/dev/null || true
+  pkill -f "scripts/port_proxy.py" 2>/dev/null || true
 }
 
 status_all() {
   echo "=== Services Status ==="
-  for svc in prometheus controller dashboard; do
+  for svc in prometheus controller dashboard demo-proxy; do
     local pid_file="$PID_DIR/${svc}.pid"
     if is_running "$pid_file"; then
       echo "  $svc: RUNNING (PID $(cat "$pid_file"))"

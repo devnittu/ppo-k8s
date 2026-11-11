@@ -18,8 +18,12 @@ h1{font-size:clamp(1.3rem,2vw,1.8rem);letter-spacing:-.03em;font-weight:800}
 .dot.error{background:var(--red);box-shadow:0 0 0 4px #ff7f8e22;animation:none}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 4px #54d38a22}50%{box-shadow:0 0 0 8px #54d38a11}}
 
-.nav-app-btn{display:inline-flex;align-items:center;gap:6px;background:#1e304a;border:1px solid #3b82f6;color:#93c5fd;text-decoration:none;padding:7px 14px;border-radius:8px;font-size:.82rem;font-weight:700;transition:all .15s}
+.nav-app-btn{display:inline-flex;align-items:center;gap:6px;background:#1e304a;border:1px solid #3b82f6;color:#93c5fd;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:.82rem;font-weight:700;transition:all .15s}
 .nav-app-btn:hover{background:#2563eb;color:#fff;border-color:#60a5fa}
+.nav-prom-btn{display:inline-flex;align-items:center;gap:6px;background:#1e304a;border:1px solid #f97316;color:#fdba74;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:.82rem;font-weight:700;transition:all .15s}
+.nav-prom-btn:hover{background:#ea580c;color:#fff;border-color:#fb923c}
+.nav-ctrl-btn{display:inline-flex;align-items:center;gap:6px;background:#1e304a;border:1px solid #a855f7;color:#d8b4fe;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:.82rem;font-weight:700;transition:all .15s}
+.nav-ctrl-btn:hover{background:#9333ea;color:#fff;border-color:#c084fc}
 
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
 .panel{background:linear-gradient(145deg,#142139e8,#101a2be8);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -162,8 +166,10 @@ h1{font-size:clamp(1.3rem,2vw,1.8rem);letter-spacing:-.03em;font-weight:800}
       <h1>Predictive Kubernetes Autoscaling</h1>
       <p class="subtitle">Multi-Step Ridge Workload Forecast &rarr; PPO Policy &rarr; Kubernetes Scaling (vs HPA Reactive Baseline)</p>
     </div>
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-      <a href="http://172.21.230.214:30081/" target="_blank" class="nav-app-btn">&#128221; Open Demo Web App (Port 30081) &rarr;</a>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <a href="http://localhost:30081/" target="_blank" class="nav-app-btn">&#128221; Demo App (Port 30081) &rarr;</a>
+      <a href="http://localhost:9090/" target="_blank" class="nav-prom-btn">&#128202; Prometheus (Port 9090) &rarr;</a>
+      <a href="http://localhost:8003/decision" target="_blank" class="nav-ctrl-btn">&#9881; PPO API (Port 8003) &rarr;</a>
       <div class="live"><span id="status-dot" class="dot"></span><span id="status">Connecting&hellip;</span></div>
     </div>
   </header>
