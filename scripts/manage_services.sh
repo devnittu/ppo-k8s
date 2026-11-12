@@ -35,8 +35,10 @@ start_service() {
   fi
 
   echo "[$name] Starting..."
-  nohup "$@" >"$log_file" 2>&1 &
-  echo $! >"$pid_file"
+  setsid nohup "$@" >"$log_file" 2>&1 </dev/null &
+  local new_pid=$!
+  disown $new_pid 2>/dev/null || true
+  echo $new_pid >"$pid_file"
   sleep 1
   if is_running "$pid_file"; then
     echo "[$name] Running (PID $(cat "$pid_file"))"

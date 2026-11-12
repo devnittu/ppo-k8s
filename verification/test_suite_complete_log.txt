@@ -1,0 +1,38 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/itinn/autoscaler-venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/itinn/autoscaler-model
+plugins: anyio-4.16.0
+collecting ... collected 27 items
+
+tests/test_app.py::ShowcaseApiTests::test_dashboard_and_forecast_endpoint PASSED [  3%]
+tests/test_app.py::ShowcaseApiTests::test_unknown_scenario_is_rejected PASSED [  7%]
+tests/test_autoscaler.py::AutoscalerTests::test_controller_returns_model_decision PASSED [ 11%]
+tests/test_autoscaler.py::AutoscalerTests::test_demand_floor_prevents_scale_down_under_sustained_rate PASSED [ 14%]
+tests/test_forecast_model.py::ForecastModelTests::test_direct_forecast_tracks_linear_workload PASSED [ 18%]
+tests/test_forecast_model.py::ForecastModelTests::test_forecast_is_non_negative_and_finite PASSED [ 22%]
+tests/test_forecast_model.py::ForecastModelTests::test_invalid_history_is_rejected PASSED [ 25%]
+tests/test_pipeline.py::WorkloadTests::test_generation_is_reproducible_and_covers_scenarios PASSED [ 29%]
+tests/test_pipeline.py::WorkloadTests::test_generation_rejects_empty_trace PASSED [ 33%]
+tests/test_pipeline.py::ForecastTests::test_chronological_split_rejects_empty_side PASSED [ 37%]
+tests/test_pipeline.py::ForecastTests::test_features_predict_next_interval_without_current_or_future_values PASSED [ 40%]
+tests/test_pipeline.py::ForecastTests::test_forecast_export_origin_is_previous_interval PASSED [ 44%]
+tests/test_pipeline.py::ForecastTests::test_future_changes_cannot_change_features_for_an_earlier_forecast PASSED [ 48%]
+tests/test_pipeline.py::ForecastTests::test_held_out_values_never_enter_training_rows PASSED [ 51%]
+tests/test_pipeline.py::ForecastTests::test_train_test_split_is_chronological PASSED [ 55%]
+tests/test_pipeline.py::ScalingTests::test_cooldown_blocks_intervening_actions PASSED [ 59%]
+tests/test_pipeline.py::ScalingTests::test_invalid_forecasts_and_actual_rates_are_rejected 
+tests/test_pipeline.py::ScalingTests::test_invalid_forecasts_and_actual_rates_are_rejected PASSED [ 62%]
+tests/test_pipeline.py::ScalingTests::test_missing_forecast_does_not_fall_back_to_actual_demand PASSED [ 66%]
+tests/test_pipeline.py::ScalingTests::test_observation_and_startup_delays PASSED [ 70%]
+tests/test_pipeline.py::ScalingTests::test_predictive_actions_do_not_depend_on_target_actuals PASSED [ 74%]
+tests/test_pipeline.py::ScalingTests::test_reactive_requires_exact_delayed_history PASSED [ 77%]
+tests/test_pipeline.py::ScalingTests::test_replica_bounds_and_step PASSED [ 81%]
+tests/test_pipeline.py::ScalingTests::test_scale_down_cancels_replicas_that_have_not_started PASSED [ 85%]
+tests/test_pipeline.py::ScalingTests::test_simulation_rejects_misaligned_or_duplicate_intervals PASSED [ 88%]
+tests/test_pipeline.py::ScalingTests::test_summary_overload_metrics PASSED [ 92%]
+tests/test_training.py::TrainingTests::test_real_dataset_has_chronological_rows PASSED [ 96%]
+tests/test_training.py::TrainingTests::test_training_is_reproducible_and_evaluates_holdout PASSED [100%]
+
+==================== 27 passed, 3 subtests passed in 1.69s =====================
+

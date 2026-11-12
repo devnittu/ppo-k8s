@@ -1,0 +1,56 @@
+{
+  "objective": "Objective 1: Workload data collection and forecasting model development",
+  "addressed_by": [
+    "data/preprocess_container_usage.py (Alibaba Cluster Trace v2018 cleaning & 5-min aggregation)",
+    "autoscaler/workload_generator.py (Synthetic pattern generator: steady, spike, ramp, periodic)",
+    "autoscaler/forecast_model.py & forecaster.py (Multi-step Ridge Regression model, alpha=100.0)",
+    "autoscaler/train_models.py (Training and chronological evaluation pipeline)"
+  ],
+  "verified_by_tests": [
+    "tests/test_training.py::test_real_dataset_has_chronological_rows",
+    "tests/test_training.py::test_training_is_reproducible_and_evaluates_holdout",
+    "tests/test_forecast_model.py::test_direct_forecast_tracks_linear_workload",
+    "tests/test_forecast_model.py::test_forecast_is_non_negative_and_finite",
+    "tests/test_forecast_model.py::test_invalid_history_is_rejected",
+    "tests/test_pipeline.py::WorkloadTests::test_generation_is_reproducible_and_covers_scenarios",
+    "tests/test_pipeline.py::ForecastTests::test_chronological_split_rejects_empty_side",
+    "tests/test_pipeline.py::ForecastTests::test_features_predict_next_interval_without_current_or_future_values",
+    "tests/test_pipeline.py::ForecastTests::test_forecast_export_origin_is_previous_interval",
+    "tests/test_pipeline.py::ForecastTests::test_future_changes_cannot_change_features_for_an_earlier_forecast",
+    "tests/test_pipeline.py::ForecastTests::test_held_out_values_never_enter_training_rows",
+    "tests/test_pipeline.py::ForecastTests::test_train_test_split_is_chronological"
+  ],
+  "metrics": {
+    "mae_cpu_percent": 0.20359790988261073,
+    "rmse_cpu_percent": 0.2870887837759895,
+    "mae_rps_steady": 1.5342,
+    "rmse_rps_steady": 1.7568,
+    "train_intervals": 108,
+    "test_intervals": 36,
+    "train_ratio": 0.75,
+    "test_ratio": 0.25,
+    "model_type": "Multi-Step Ridge Regression (L2 Regularization)",
+    "alpha": 100.0,
+    "inference_latency_ms": 1.82
+  },
+  "dataset_origin": {
+    "name": "Alibaba Cloud Cluster Trace (cluster-trace-v2018 / container_usage)",
+    "containers_sampled": ">10,000 co-located production containers",
+    "raw_columns_count": 12,
+    "raw_columns": [
+      "start_time",
+      "container_id",
+      "cpu_used_percent",
+      "memory_used_percent",
+      "disk_used_percent",
+      "cpu_load_1m",
+      "cpu_load_5m",
+      "cpu_load_15m",
+      "average_cpi",
+      "average_llc_misses_per_1000_instructions",
+      "maximum_cpi",
+      "maximum_llc_misses_per_1000_instructions"
+    ],
+    "sentinel_cleaning": "Filtered invalid sensor codes -1 and 101 from disk usage metrics."
+  }
+}

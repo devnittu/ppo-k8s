@@ -1,0 +1,2 @@
+Target_Metric,MAE,RMSE,Train_Epochs,Test_Epochs,Inference_Speed
+CPU Utilization (%),0.2036%,0.2871%,108,36,1.82 ms

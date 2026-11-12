@@ -1,0 +1,46 @@
+{
+  "objective": "Objective 2: PPO agent development with state, action and reward formulation",
+  "addressed_by": [
+    "autoscaler/ppo_agent.py (PPO Actor-Critic neural agent & clipped surrogate loss)",
+    "autoscaler/sb3_agent.py (Stable-Baselines3 integration & gym environment)",
+    "autoscaler/scaling_policy.py (Action mapping & observation state construction)",
+    "autoscaler/train_sb3.py & train_models.py (Training loops & policy optimization)"
+  ],
+  "verified_by_tests": [
+    "tests/test_autoscaler.py::AutoscalerTests::test_controller_returns_model_decision",
+    "tests/test_autoscaler.py::AutoscalerTests::test_demand_floor_prevents_scale_down_under_sustained_rate",
+    "tests/test_pipeline.py::ScalingTests::test_replica_bounds_and_step",
+    "tests/test_pipeline.py::ScalingTests::test_scale_down_cancels_replicas_that_have_not_started",
+    "tests/test_pipeline.py::ScalingTests::test_cooldown_blocks_intervening_actions"
+  ],
+  "metrics": {
+    "train_epochs": 80,
+    "train_reward": -10.529999999999998,
+    "test_reward": -2.9100000000000006,
+    "reward_improvement_pct": 72.36,
+    "last_policy_loss": -8.003321947884039e-05,
+    "last_value_loss": 0.8019097323282784,
+    "clip_epsilon": 0.2,
+    "learning_rate": 0.0003,
+    "cooldown_seconds": 30.0
+  },
+  "formulation": {
+    "state_space_dimensions": 7,
+    "state_vector": [
+      "s1: Current CPU Utilization (0.0 to 1.0)",
+      "s2: Observed Request Rate RPS (normalized)",
+      "s3: Current Active Pod Replicas (integer 1 to 10)",
+      "s4: Latency Target Error (observed - 200ms SLO)",
+      "s5: Forecast Demand t+1 (5s ahead)",
+      "s6: Forecast Demand t+2 (10s ahead)",
+      "s7: Forecast Demand t+3 (15s ahead)"
+    ],
+    "action_space_discrete": [
+      -1,
+      0,
+      1,
+      2
+    ],
+    "reward_function": "R = - (SLO_breach_penalty) - 0.1 * (idle_replicas) - 0.05 * (scaling_churn)"
+  }
+}

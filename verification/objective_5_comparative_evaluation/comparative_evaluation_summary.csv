@@ -1,0 +1,4 @@
+policy,p95_latency_ms,slo_violations,replica_hours,mean_cpu_utilization,scaling_events,total_runs,policy_display
+hpa_baseline,11.351032407407404,6.916666666666667,0.624537037037037,0.8405609519675926,8.0,96,Default K8s HPA
+ppo_without_forecast,11.351032407407404,6.916666666666667,0.624537037037037,0.8405609519675926,8.0,96,Reactive PPO (No Forecast)
+ridge_ppo,17.03462673611111,28.166666666666668,0.6053240740740741,0.8898893325617284,13.09375,96,Forecasting PPO (Proposed)
