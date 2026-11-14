@@ -99,3 +99,21 @@ def test_logout(client):
     logout_res = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
     assert logout_res.status_code == 200
     assert token not in ACTIVE_SESSIONS
+
+
+def test_unauthenticated_requests_rejected(client):
+    # 1. Missing token on /api/auth/me returns 401
+    assert client.get("/api/auth/me").status_code == 401
+
+    # 2. Invalid token on /api/auth/me returns 401
+    assert client.get("/api/auth/me", headers={"Authorization": "Bearer bad-token"}).status_code == 401
+
+    # 3. Missing token on /api/workload returns 401
+    assert client.post("/api/workload", json={"scenario": "spike"}).status_code == 401
+
+    # 4. Missing token on /api/mode returns 401
+    assert client.post("/api/mode", json={"mode": "ppo_only"}).status_code == 401
+
+    # 5. Missing token on /api/user/preferences returns 401
+    assert client.post("/api/user/preferences", json={"theme": "nord"}).status_code == 401
+

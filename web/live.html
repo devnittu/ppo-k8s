@@ -730,11 +730,226 @@ body {
 .pill-avatar { font-size: 16px; }
 .pill-title { font-weight: 700; font-size: 0.78rem; color: var(--text); }
 .pill-role { font-size: 0.68rem; color: var(--text-muted); }
+
+/* ─── FULL-PAGE ENTERPRISE LOGIN PORTAL ─── */
+.login-screen-wrapper {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--bg);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  position: relative;
+}
+.login-topbar {
+  position: absolute;
+  top: 18px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.login-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  animation: modal-enter 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.login-card-header {
+  padding: 28px 28px 20px;
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+}
+.login-card-brand-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--primary-subtle);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  margin-bottom: 12px;
+}
+.login-card-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.login-card-subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.login-card-body {
+  padding: 24px 28px 28px;
+}
+.login-alert {
+  display: none;
+  background: var(--danger-subtle);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+  align-items: center;
+  gap: 8px;
+}
+.login-alert.show {
+  display: flex;
+}
+.login-divider {
+  display: flex;
+  align-items: center;
+  margin: 22px 0 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1;
+  border-bottom: 1px solid var(--border);
+}
+.login-divider span {
+  padding: 0 10px;
+}
+.quick-profiles-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.quick-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+.quick-profile-card:hover {
+  border-color: var(--primary);
+  background: var(--primary-subtle);
+  transform: translateY(-1px);
+}
+.quick-profile-avatar {
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+.quick-profile-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.quick-profile-desc {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
 </style>
 </head>
 <body>
 
-<div class="shell">
+<!-- DEDICATED FULL-PAGE ENTERPRISE LOGIN PORTAL -->
+<div id="login-screen" class="login-screen-wrapper">
+  <div class="login-topbar">
+    <div class="theme-selector" id="login-theme-selector" title="Select Theme">
+      <button class="theme-btn active" data-theme-val="dark" onclick="setDashboardTheme('dark')">🌙 Dark</button>
+      <button class="theme-btn" data-theme-val="light" onclick="setDashboardTheme('light')">☀️ Light</button>
+      <button class="theme-btn" data-theme-val="nord" onclick="setDashboardTheme('nord')">❄️ Horizon</button>
+      <button class="theme-btn" data-theme-val="terminal" onclick="setDashboardTheme('terminal')">⚡ Terminal</button>
+    </div>
+  </div>
+
+  <div class="login-card">
+    <div class="login-card-header">
+      <div class="login-card-brand-icon">⚡</div>
+      <div class="login-card-title">Predictive Kubernetes Autoscaler</div>
+      <div class="login-card-subtitle">Autonomous Reinforcement Learning Control Plane &middot; Cloud Console</div>
+    </div>
+
+    <div class="login-card-body">
+      <div id="login-alert-box" class="login-alert"></div>
+
+      <form onsubmit="handlePortalLogin(event)">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label>Username</label>
+          <input type="text" id="login-portal-username" class="form-control" placeholder="admin, operator, evaluator, nitin" required autocomplete="username">
+        </div>
+        <div class="form-group" style="margin-bottom:18px;">
+          <label>Password</label>
+          <input type="password" id="login-portal-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <button type="submit" id="login-submit-btn" class="btn-action start" style="width:100%; justify-content:center; padding:11px; font-size:0.9rem;">
+          Sign In to Cluster
+        </button>
+      </form>
+
+      <div class="login-divider">
+        <span>Or Select a Demo Account (1-Click Login)</span>
+      </div>
+
+      <div class="quick-profiles-grid">
+        <div class="quick-profile-card" onclick="quickLogin('admin', 'admin123')">
+          <div class="quick-profile-avatar">👨‍💼</div>
+          <div>
+            <div class="quick-profile-name">Administrator</div>
+            <div class="quick-profile-desc">Full Control &amp; Overrides (admin)</div>
+          </div>
+        </div>
+
+        <div class="quick-profile-card" onclick="quickLogin('operator', 'operator123')">
+          <div class="quick-profile-avatar">⚙️</div>
+          <div>
+            <div class="quick-profile-name">DevOps Operator</div>
+            <div class="quick-profile-desc">Traffic Simulation (operator)</div>
+          </div>
+        </div>
+
+        <div class="quick-profile-card" onclick="quickLogin('evaluator', 'evaluator123')">
+          <div class="quick-profile-avatar">🎓</div>
+          <div>
+            <div class="quick-profile-name">Faculty Evaluator</div>
+            <div class="quick-profile-desc">Read-Only Audit (evaluator)</div>
+          </div>
+        </div>
+
+        <div class="quick-profile-card" onclick="quickLogin('nitin', 'nitin123')">
+          <div class="quick-profile-avatar">🚀</div>
+          <div>
+            <div class="quick-profile-name">Nitin J (Lead)</div>
+            <div class="quick-profile-desc">Lead Researcher (nitin)</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:16px; text-align:center; font-size:0.72rem; color:var(--text-muted);">
+        Demo accounts pre-configured for defense evaluation &amp; RBAC verification.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN DASHBOARD APPLICATION SHELL -->
+<div id="app-shell" class="shell" style="display:none;">
 
   <!-- TOP NAVIGATION BAR -->
   <header class="navbar">
@@ -775,13 +990,18 @@ body {
         <button class="theme-btn" data-theme-val="terminal" onclick="setDashboardTheme('terminal')">⚡ Terminal</button>
       </div>
 
-      <!-- User Menu -->
-      <div class="user-menu-btn" onclick="openAuthModal()" title="View User Account or Switch Profile">
-        <div class="user-avatar" id="nav-user-avatar">👨‍💼</div>
-        <div class="user-info-text">
-          <div class="user-name-label" id="nav-user-name">Administrator</div>
-          <div class="user-role-label" id="nav-user-role">Role: Admin</div>
+      <!-- User Menu & Sign Out -->
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div class="user-menu-btn" onclick="openAuthModal()" title="View User Account or Switch Profile">
+          <div class="user-avatar" id="nav-user-avatar">👨‍💼</div>
+          <div class="user-info-text">
+            <div class="user-name-label" id="nav-user-name">Administrator</div>
+            <div class="user-role-label" id="nav-user-role">Role: Admin</div>
+          </div>
         </div>
+        <button class="btn-action stop" onclick="logout()" title="Sign Out of Cluster" style="padding:7px 13px; font-size:0.75rem; border-radius:7px;">
+          <span>🚪</span> Sign Out
+        </button>
       </div>
     </div>
   </header>
@@ -1042,6 +1262,14 @@ body {
             <div class="sim-preset-title"><span>〰️</span> Diurnal Periodic Wave</div>
             <div class="sim-preset-desc">Oscillating diurnal wave (50 ↔ 110 RPS) testing forecaster seasonality learning.</div>
             <button class="sim-preset-btn">Load Preset</button>
+          </div>
+        </div>
+
+        <!-- EVALUATOR READ-ONLY LOCK BANNER -->
+        <div id="evaluator-lock-banner" style="display:none; background:var(--warning-subtle); border:1px solid var(--warning); color:var(--warning); border-radius:10px; padding:14px 18px; margin-bottom:16px; font-size:0.83rem; font-weight:600; align-items:center; gap:12px;">
+          <span style="font-size:1.4rem;">🔒</span>
+          <div>
+            <strong>Evaluator Account (Read-Only Mode):</strong> Workload generation and scaling policy modifications are disabled for the Faculty Evaluator role. Sign in as <strong>Administrator</strong> or <strong>DevOps Operator</strong> to execute live stress tests.
           </div>
         </div>
 
@@ -1320,8 +1548,10 @@ function getComputedThemeColors() {
 
 // ─── CHARTS INITIALIZATION ───
 let rpsChart, latencyChart, podsChart;
+let pollTimer = null;
 
 function initCharts() {
+  if (rpsChart) return;
   const colors = getComputedThemeColors();
 
   const commonOptions = {
@@ -1494,6 +1724,13 @@ function closeAuthModal() {
   document.getElementById('auth-modal').classList.remove('active');
 }
 
+async function handlePortalLogin(e) {
+  e.preventDefault();
+  const u = document.getElementById('login-portal-username').value.trim();
+  const p = document.getElementById('login-portal-password').value;
+  await performLogin(u, p);
+}
+
 async function handleLoginSubmit(e) {
   e.preventDefault();
   const u = document.getElementById('login-username').value.trim();
@@ -1502,12 +1739,33 @@ async function handleLoginSubmit(e) {
 }
 
 async function quickLogin(u, p) {
-  document.getElementById('login-username').value = u;
-  document.getElementById('login-password').value = p;
+  const pUser = document.getElementById('login-portal-username');
+  const pPass = document.getElementById('login-portal-password');
+  if (pUser) pUser.value = u;
+  if (pPass) pPass.value = p;
+
+  const mUser = document.getElementById('login-username');
+  const mPass = document.getElementById('login-password');
+  if (mUser) mUser.value = u;
+  if (mPass) mPass.value = p;
+
   await performLogin(u, p);
 }
 
 async function performLogin(username, password) {
+  const alertEl = document.getElementById('login-alert-box');
+  if (alertEl) {
+    alertEl.className = 'login-alert';
+    alertEl.textContent = '';
+  }
+
+  const submitBtn = document.getElementById('login-submit-btn');
+  const origText = submitBtn ? submitBtn.textContent : '';
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Authenticating...';
+  }
+
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -1516,35 +1774,57 @@ async function performLogin(username, password) {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.detail || 'Login failed. Please verify credentials.');
+      const msg = data.detail || 'Login failed. Please verify credentials.';
+      if (alertEl) {
+        alertEl.textContent = '⚠️ ' + msg;
+        alertEl.className = 'login-alert show';
+      } else {
+        alert(msg);
+      }
       return;
     }
     authToken = data.token;
     currentUser = data.user;
     localStorage.setItem('auth_token', authToken);
     localStorage.setItem('current_user', JSON.stringify(currentUser));
-    renderCurrentUser();
     closeAuthModal();
-    if (currentUser.theme) {
-      setDashboardTheme(currentUser.theme);
-    }
+    showDashboard();
   } catch (err) {
-    alert('Authentication server unavailable: ' + err.message);
+    const msg = 'Authentication server unavailable: ' + err.message;
+    if (alertEl) {
+      alertEl.textContent = '⚠️ ' + msg;
+      alertEl.className = 'login-alert show';
+    } else {
+      alert(msg);
+    }
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = origText;
+    }
   }
+}
+
+async function logout() {
+  if (authToken) {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      });
+    } catch (e) {}
+  }
+  authToken = null;
+  currentUser = null;
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('current_user');
+  closeAuthModal();
+  showLoginScreen();
 }
 
 async function checkAuthSession() {
   if (!authToken) {
-    // Default demo login as Admin
-    currentUser = {
-      username: 'admin',
-      name: 'System Administrator',
-      role: 'Administrator',
-      role_code: 'admin',
-      avatar: '👨‍💼',
-      permissions: ['control_workload', 'control_mode', 'configure_app', 'view_telemetry']
-    };
-    renderCurrentUser();
+    showLoginScreen();
     return;
   }
   try {
@@ -1554,19 +1834,87 @@ async function checkAuthSession() {
     if (res.ok) {
       const data = await res.json();
       currentUser = data.user;
-      renderCurrentUser();
-      if (currentUser.theme) {
-        setDashboardTheme(currentUser.theme);
-      }
+      showDashboard();
+    } else {
+      authToken = null;
+      currentUser = null;
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('current_user');
+      showLoginScreen();
     }
-  } catch (e) {}
+  } catch (e) {
+    showLoginScreen();
+  }
+}
+
+function showLoginScreen() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('app-shell').style.display = 'none';
+  const uInput = document.getElementById('login-portal-username');
+  if (uInput) {
+    uInput.value = '';
+    uInput.focus();
+  }
+  const pInput = document.getElementById('login-portal-password');
+  if (pInput) pInput.value = '';
+  const alertEl = document.getElementById('login-alert-box');
+  if (alertEl) {
+    alertEl.className = 'login-alert';
+    alertEl.textContent = '';
+  }
+}
+
+function showDashboard() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app-shell').style.display = 'block';
+  renderCurrentUser();
+  applyRoleRestrictions();
+  if (currentUser && currentUser.theme) {
+    setDashboardTheme(currentUser.theme);
+  }
+  initCharts();
+  pollClusterState();
+  if (!pollTimer) {
+    pollTimer = setInterval(pollClusterState, 1000);
+  }
 }
 
 function renderCurrentUser() {
   if (!currentUser) return;
-  document.getElementById('nav-user-avatar').textContent = currentUser.avatar || '👨‍💼';
-  document.getElementById('nav-user-name').textContent = currentUser.name || currentUser.username;
-  document.getElementById('nav-user-role').textContent = 'Role: ' + (currentUser.role || 'Admin');
+  const avatarEl = document.getElementById('nav-user-avatar');
+  const nameEl = document.getElementById('nav-user-name');
+  const roleEl = document.getElementById('nav-user-role');
+  if (avatarEl) avatarEl.textContent = currentUser.avatar || '👨‍💼';
+  if (nameEl) nameEl.textContent = currentUser.name || currentUser.username;
+  if (roleEl) roleEl.textContent = 'Role: ' + (currentUser.role || 'Admin');
+}
+
+function applyRoleRestrictions() {
+  const isEvaluator = currentUser && currentUser.role_code === 'evaluator';
+  const lockBanner = document.getElementById('evaluator-lock-banner');
+  const startBtn = document.getElementById('wl-start-btn');
+  if (lockBanner) {
+    lockBanner.style.display = isEvaluator ? 'flex' : 'none';
+  }
+  if (startBtn) {
+    if (isEvaluator) {
+      startBtn.disabled = true;
+      startBtn.style.opacity = '0.55';
+      startBtn.style.cursor = 'not-allowed';
+      startBtn.title = 'Workload generation is disabled for Faculty Evaluator (Read-Only).';
+      startBtn.innerHTML = '<span>🔒</span> Locked (Read-Only)';
+    } else {
+      startBtn.disabled = false;
+      startBtn.style.opacity = '1';
+      startBtn.style.cursor = 'pointer';
+      startBtn.title = 'Start live traffic simulation';
+      startBtn.innerHTML = '<span>▶</span> Dispatch Workload';
+    }
+  }
 }
 
 // ─── TABS & NAVIGATION ───
@@ -1844,9 +2192,6 @@ function renderPodFleet(podsList) {
 window.addEventListener('DOMContentLoaded', () => {
   setDashboardTheme(currentTheme);
   checkAuthSession();
-  initCharts();
-  pollClusterState();
-  setInterval(pollClusterState, 1000);
 });
 </script>
 </body>

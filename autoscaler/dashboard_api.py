@@ -115,7 +115,7 @@ class ModeRequest(BaseModel):
     mode: str = Field(pattern="^(forecasting_ppo|ppo_only|hpa)$")
 
 def _get_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    """Helper to extract user from Authorization header or return default demo user."""
+    """Helper to extract user from Authorization header. Rejects missing or invalid tokens."""
     if authorization:
         parts = authorization.split(" ")
         token = parts[1] if len(parts) == 2 else parts[0]
@@ -127,12 +127,10 @@ def _get_current_user(authorization: Optional[str] = Header(None)) -> dict:
                 user["token"] = token
                 user["authenticated"] = True
                 return user
-    # Fallback default: admin for seamless demo use
-    default_user = USERS_DB["admin"].copy()
-    default_user.pop("password_hash", None)
-    default_user["token"] = "demo-default-token"
-    default_user["authenticated"] = True
-    return default_user
+    raise HTTPException(
+        status_code=401,
+        detail="Authentication required. Please sign in with a valid account."
+    )
 
 
 @app.post("/api/auth/login")
