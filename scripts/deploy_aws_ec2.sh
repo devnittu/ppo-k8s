@@ -75,6 +75,7 @@ if [[ ! -d "$VENV_DIR" ]]; then
   python3 -m venv "$VENV_DIR"
 fi
 "$VENV_DIR/bin/pip" install --upgrade pip
+"$VENV_DIR/bin/pip" install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch || true
 "$VENV_DIR/bin/pip" install --no-cache-dir -r "$APP_DIR/requirements.txt"
 
 echo "=== [5/6] Installing Prometheus v${PROM_VER} (${PROM_ARCH}) ==="
