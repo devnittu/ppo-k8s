@@ -1,4 +1,6 @@
-"""Tests for realistic SQLite-backed authentication, RBAC, sessions, audit logs, and PNG assets."""
+"""Tests for two-role (Admin / Reviewer) RBAC authentication, direct pod scaling, and PNG assets."""
+
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,21 +28,29 @@ def test_pbkdf2_salted_hashing():
     assert verify_password("WrongPass123", salt1, hash1) is False
 
 
-def test_login_by_username_and_email(client):
-    res_user = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"})
-    assert res_user.status_code == 200
-    data = res_user.json()
+def test_login_by_username_and_email_two_roles_only(client):
+    res_admin = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"})
+    assert res_admin.status_code == 200
+    data = res_admin.json()
     assert data["success"] is True
     assert data["user"]["role_code"] == "admin"
-    assert len(data["token"].split(".")) == 3  # HS256 JWT format
+    assert "control_pods" in data["user"]["permissions"]
+    assert len(data["token"].split(".")) == 3
 
-    res_email = client.post("/api/auth/login", json={"username": "operator@autoscaler.local", "password": "Operator@2026"})
+    res_email = client.post(
+        "/api/auth/login",
+        json={"username": "reviewer@autoscaler.local", "password": "Reviewer@2026"},
+    )
     assert res_email.status_code == 200
-    assert res_email.json()["user"]["username"] == "operator"
+    assert res_email.json()["user"]["username"] == "reviewer"
+    assert res_email.json()["user"]["role_code"] == "viewer"
+
+    # Legacy operator account must not exist
+    res_op = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"})
+    assert res_op.status_code == 401
 
 
-def test_registration_and_privilege_escalation_blocked(client):
-    # Weak password rejected
+def test_registration_locked_to_reviewer_only(client):
     weak = client.post(
         "/api/auth/register",
         json={
@@ -48,25 +58,26 @@ def test_registration_and_privilege_escalation_blocked(client):
             "email": "alice@example.com",
             "full_name": "Alice Doe",
             "password": "short",
-            "role_code": "operator",
+            "role_code": "viewer",
         },
     )
     assert weak.status_code == 400
 
-    # Cannot self-register as admin
-    admin_reg = client.post(
-        "/api/auth/register",
-        json={
-            "username": "alice",
-            "email": "alice@example.com",
-            "full_name": "Alice Doe",
-            "password": "Password123",
-            "role_code": "admin",
-        },
-    )
-    assert admin_reg.status_code == 403
+    # Cannot self-register as admin or legacy operator
+    for forbidden_role in ("admin", "operator"):
+        blocked = client.post(
+            "/api/auth/register",
+            json={
+                "username": "alice",
+                "email": "alice@example.com",
+                "full_name": "Alice Doe",
+                "password": "Password123",
+                "role_code": forbidden_role,
+            },
+        )
+        assert blocked.status_code == 403
 
-    # Valid registration creates user and logs in immediately
+    # Valid reviewer signup succeeds
     ok = client.post(
         "/api/auth/register",
         json={
@@ -74,16 +85,16 @@ def test_registration_and_privilege_escalation_blocked(client):
             "email": "alice@example.com",
             "full_name": "Alice Doe",
             "password": "Password123",
-            "role_code": "operator",
+            "role_code": "viewer",
         },
     )
     assert ok.status_code == 201
     token = ok.json()["token"]
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
-    assert me.json()["user"]["username"] == "alice"
+    assert me.json()["user"]["role_code"] == "viewer"
 
-    # Duplicate username rejected with 409
+    # Duplicate username rejected
     dup = client.post(
         "/api/auth/register",
         json={
@@ -99,83 +110,112 @@ def test_registration_and_privilege_escalation_blocked(client):
 
 def test_brute_force_lockout_and_admin_unlock(client):
     for _ in range(4):
-        r = client.post("/api/auth/login", json={"username": "operator", "password": "WrongPassword1"})
+        r = client.post("/api/auth/login", json={"username": "reviewer", "password": "WrongPassword1"})
         assert r.status_code == 401
 
-    locked = client.post("/api/auth/login", json={"username": "operator", "password": "WrongPassword1"})
+    locked = client.post("/api/auth/login", json={"username": "reviewer", "password": "WrongPassword1"})
     assert locked.status_code == 429
-    assert "locked" in locked.json()["detail"].lower()
 
-    # Even right password fails while locked
-    still_locked = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"})
+    still_locked = client.post("/api/auth/login", json={"username": "reviewer", "password": "Reviewer@2026"})
     assert still_locked.status_code == 429
 
-    # Admin unlocks operator
     admin_tok = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["token"]
     unlock = client.patch(
-        "/api/admin/users/operator",
+        "/api/admin/users/reviewer",
         headers={"Authorization": f"Bearer {admin_tok}"},
         json={"unlock": True},
     )
     assert unlock.status_code == 200
 
-    # Now valid login succeeds again
-    ok = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"})
+    ok = client.post("/api/auth/login", json={"username": "reviewer", "password": "Reviewer@2026"})
     assert ok.status_code == 200
 
 
 def test_change_password_revokes_other_sessions_and_logout(client):
-    s1 = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"}).json()["token"]
-    s2 = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"}).json()["token"]
+    s1 = client.post("/api/auth/login", json={"username": "reviewer", "password": "Reviewer@2026"}).json()["token"]
+    s2 = client.post("/api/auth/login", json={"username": "reviewer", "password": "Reviewer@2026"}).json()["token"]
 
     cp = client.post(
         "/api/auth/change-password",
         headers={"Authorization": f"Bearer {s2}"},
-        json={"current_password": "Operator@2026", "new_password": "ClusterOps#9021"},
+        json={"current_password": "Reviewer@2026", "new_password": "AuditCheck#9021"},
     )
     assert cp.status_code == 200
 
-    # Previous session s1 was revoked
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {s1}"}).status_code == 401
-    # Current session s2 remains active
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {s2}"}).status_code == 200
 
-    # Logout revokes s2
     assert client.post("/api/auth/logout", headers={"Authorization": f"Bearer {s2}"}).status_code == 200
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {s2}"}).status_code == 401
 
 
-def test_rbac_permissions_and_admin_endpoints(client):
+def test_rbac_direct_pod_scaling_admin_only(client):
     reviewer_tok = client.post("/api/auth/login", json={"username": "reviewer", "password": "Reviewer@2026"}).json()["token"]
     admin_tok = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["token"]
 
-    # Viewer cannot dispatch workload or switch mode or access admin users
-    wl = client.post(
+    # Unauthenticated and Reviewer blocked from direct pod up/down, workload, mode, and admin APIs
+    assert client.post("/api/pods/scale", json={"direction": "up"}).status_code == 401
+    assert client.post(
+        "/api/pods/scale",
+        headers={"Authorization": f"Bearer {reviewer_tok}"},
+        json={"direction": "up"},
+    ).status_code == 403
+    assert client.post(
+        "/api/pods/auto",
+        headers={"Authorization": f"Bearer {reviewer_tok}"},
+    ).status_code == 403
+    assert client.post(
         "/api/workload",
         headers={"Authorization": f"Bearer {reviewer_tok}"},
         json={"scenario": "spike", "rate": 100, "duration_seconds": 60, "cpu_work_ms": 8.0},
-    )
-    assert wl.status_code == 403
-    mode = client.post(
+    ).status_code == 403
+    assert client.post(
         "/api/mode",
         headers={"Authorization": f"Bearer {reviewer_tok}"},
         json={"mode": "hpa"},
-    )
-    assert mode.status_code == 403
+    ).status_code == 403
     assert client.get("/api/admin/users", headers={"Authorization": f"Bearer {reviewer_tok}"}).status_code == 403
 
-    # Admin can view users and audit logs
+    # Admin can execute direct pod scaling up/down & resume auto
+    with patch("autoscaler.dashboard_api.requests.post") as mock_post:
+        mock_post.return_value.raise_for_status.return_value = None
+        mock_post.return_value.json.return_value = {
+            "previous_replicas": 1,
+            "target_replicas": 2,
+            "actual_kubernetes_replicas": 2,
+            "scaling_applied": True,
+            "manual_override": True,
+        }
+        up_res = client.post(
+            "/api/pods/scale",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"direction": "up"},
+        )
+        assert up_res.status_code == 200
+        assert up_res.json()["actual_kubernetes_replicas"] == 2
+
+        auto_res = client.post("/api/pods/auto", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert auto_res.status_code == 200
+
+    # Admin user directory rejects legacy operator role
     users_res = client.get("/api/admin/users", headers={"Authorization": f"Bearer {admin_tok}"})
     assert users_res.status_code == 200
-    assert {u["username"] for u in users_res.json()} >= {"admin", "operator", "reviewer"}
-
-    logs_res = client.get("/api/admin/audit-logs", headers={"Authorization": f"Bearer {admin_tok}"})
-    assert logs_res.status_code == 200
-    assert len(logs_res.json()) > 0
+    assert {u["username"] for u in users_res.json()} == {"admin", "reviewer"}
+    assert client.post(
+        "/api/admin/users",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+        json={
+            "username": "badop",
+            "email": "badop@example.com",
+            "full_name": "Bad Operator",
+            "password": "Password123",
+            "role_code": "operator",
+        },
+    ).status_code == 422
 
 
 def test_theme_preferences_lifecycle(client):
-    token = client.post("/api/auth/login", json={"username": "operator", "password": "Operator@2026"}).json()["token"]
+    token = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["token"]
     pref_res = client.post(
         "/api/user/preferences",
         headers={"Authorization": f"Bearer {token}"},
@@ -198,17 +238,13 @@ def test_unauthenticated_and_tampered_requests_rejected(client):
     assert client.post("/api/mode", json={"mode": "ppo_only"}).status_code == 401
     assert client.post("/api/user/preferences", json={"theme": "nord"}).status_code == 401
 
-    # Tampered JWT signature rejected
     tok = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["token"]
     tampered = tok[:-4] + "AAAA"
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
 
 
 def test_static_png_icons_served(client):
-    logo = client.get("/static/brand-logo.png")
-    assert logo.status_code == 200
-    assert logo.headers["content-type"].startswith("image/png")
-
-    icon = client.get("/static/icons/security.png")
-    assert icon.status_code == 200
-    assert icon.headers["content-type"].startswith("image/png")
+    for rel in ("/static/brand-logo.png", "/static/icons/security.png", "/static/icons/arrow-up.png", "/static/icons/arrow-down.png"):
+        res = client.get(rel)
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("image/png")

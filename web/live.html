@@ -923,8 +923,8 @@ body {
               <img src="/static/icons/security.png" class="ui-icon" alt="">
             </div>
             <div>
-              <div class="auth-feature-title">Role-Based Cluster Access (RBAC)</div>
-              <div class="auth-feature-desc">Separates Administrator controls, Cluster Operator workload testing, and Read-Only Reviewer auditing.</div>
+              <div class="auth-feature-title">Admin vs. Reviewer Access Control</div>
+              <div class="auth-feature-desc">Only Administrators hold cluster control credentials (direct pod up/down, traffic, policies). Reviewers have strict read-only visibility.</div>
             </div>
           </div>
 
@@ -933,8 +933,8 @@ body {
               <img src="/static/icons/audit.png" class="ui-icon" alt="">
             </div>
             <div>
-              <div class="auth-feature-title">Session &amp; Audit Protection</div>
-              <div class="auth-feature-desc">Salted PBKDF2 password hashing, signed HS256 tokens, account brute-force lockout, and security event logs.</div>
+              <div class="auth-feature-title">Cloud &amp; Security Hardening</div>
+              <div class="auth-feature-desc">Salted PBKDF2 password hashing, signed HS256 tokens, brute-force lockout, and full security audit logging.</div>
             </div>
           </div>
         </div>
@@ -942,7 +942,7 @@ body {
 
       <div class="auth-security-foot">
         <img src="/static/icons/lock.png" class="ui-icon ui-icon-sm ui-icon-muted" alt="">
-        <span>Protected APIs &middot; SQLite Session Store &middot; TLS/Bearer Ready</span>
+        <span>Two-Role RBAC (Admin / Reviewer) &middot; SQLite Session Store &middot; Cloud Ready</span>
       </div>
     </div>
 
@@ -950,7 +950,7 @@ body {
     <div class="auth-form-pane">
       <div class="auth-mode-tabs">
         <button id="tab-signin-btn" class="auth-mode-tab active" onclick="switchAuthTab('signin')">Sign In</button>
-        <button id="tab-register-btn" class="auth-mode-tab" onclick="switchAuthTab('register')">Create Account</button>
+        <button id="tab-register-btn" class="auth-mode-tab" onclick="switchAuthTab('register')">Reviewer Sign Up</button>
       </div>
 
       <div id="login-alert-box" class="auth-alert"></div>
@@ -959,7 +959,7 @@ body {
       <form id="signin-form" onsubmit="handlePortalLogin(event)">
         <div class="form-group" style="margin-bottom:13px;">
           <label>Username or Email</label>
-          <input type="text" id="login-portal-username" class="form-control" placeholder="Enter username or email" required autocomplete="username">
+          <input type="text" id="login-portal-username" class="form-control" placeholder="Enter admin or reviewer username" required autocomplete="username">
         </div>
         <div class="form-group" style="margin-bottom:4px;">
           <label>Password</label>
@@ -985,27 +985,24 @@ body {
         </button>
 
         <div style="margin-top:16px; font-size:0.76rem; color:var(--text-muted); text-align:center;">
-          Need an account? <a href="#" onclick="switchAuthTab('register'); return false;" style="color:var(--primary); font-weight:600; text-decoration:none;">Register a new operator or reviewer account</a>.
+          Need view-only evaluation access? <a href="#" onclick="switchAuthTab('register'); return false;" style="color:var(--primary); font-weight:600; text-decoration:none;">Create a Reviewer (Read-Only) account</a>.
         </div>
       </form>
 
-      <!-- CREATE ACCOUNT FORM -->
+      <!-- REVIEWER SIGN UP FORM -->
       <form id="register-form" style="display:none;" onsubmit="handlePortalRegister(event)">
-        <div class="form-group" style="margin-bottom:11px;">
-          <label>Full Name</label>
-          <input type="text" id="reg-fullname" class="form-control" placeholder="e.g. Aarav Sharma" required minlength="2" maxlength="80">
+        <div style="margin-bottom:12px; padding:9px 12px; border-radius:8px; background:var(--primary-subtle); border:1px solid var(--primary); font-size:0.75rem; color:var(--text); display:flex; align-items:center; gap:8px;">
+          <img src="/static/icons/security.png" class="ui-icon ui-icon-sm" alt="">
+          <span>Self-registration creates a <strong>Reviewer (Read-Only)</strong> account. Cluster controls are Admin-only.</span>
         </div>
         <div class="reg-two-col">
           <div class="form-group">
-            <label>Username</label>
-            <input type="text" id="reg-username" class="form-control" placeholder="3-32 chars" required minlength="3" maxlength="32">
+            <label>Full Name</label>
+            <input type="text" id="reg-fullname" class="form-control" placeholder="e.g. Aarav Sharma" required minlength="2" maxlength="80">
           </div>
           <div class="form-group">
-            <label>Requested Role</label>
-            <select id="reg-role" class="form-control">
-              <option value="operator">Cluster Operator</option>
-              <option value="viewer">Read-Only Reviewer</option>
-            </select>
+            <label>Username</label>
+            <input type="text" id="reg-username" class="form-control" placeholder="3-32 chars" required minlength="3" maxlength="32">
           </div>
         </div>
         <div class="form-group" style="margin-bottom:11px;">
@@ -1061,13 +1058,13 @@ body {
     </div>
 
     <div class="nav-actions">
-      <a href="http://172.21.230.214:30081/" target="_blank" class="nav-link-btn" title="Open live TaskFlow microservice">
+      <a id="nav-link-target" href="http://127.0.0.1:30081/" target="_blank" class="nav-link-btn" title="Open live TaskFlow microservice">
         <img src="/static/icons/external.png" class="ui-icon ui-icon-sm" alt=""> Target App
       </a>
-      <a href="http://127.0.0.1:9090/" target="_blank" class="nav-link-btn" title="Open Prometheus metrics interface">
+      <a id="nav-link-prom" href="http://127.0.0.1:9090/" target="_blank" class="nav-link-btn" title="Open Prometheus metrics interface">
         <img src="/static/icons/telemetry.png" class="ui-icon ui-icon-sm" alt=""> Prometheus :9090
       </a>
-      <a href="http://127.0.0.1:8003/docs" target="_blank" class="nav-link-btn" title="Open PPO Controller OpenAPI docs">
+      <a id="nav-link-ctrl" href="http://127.0.0.1:8003/docs" target="_blank" class="nav-link-btn" title="Open PPO Controller OpenAPI docs">
         <img src="/static/icons/cpu.png" class="ui-icon ui-icon-sm" alt=""> Controller API
       </a>
 
@@ -1328,14 +1325,30 @@ body {
     </div>
 
     <div class="panel">
-      <div class="panel-header">
+      <div class="panel-header" style="flex-wrap:wrap; gap:10px;">
         <div class="panel-title">
           <img src="/static/icons/pod.png" class="ui-icon" alt="">
-          <span>Kubernetes Pod Fleet (Namespace: autoscaling-demo)</span>
+          <span>Kubernetes Pod Fleet &amp; Direct Pod Control</span>
         </div>
-        <div class="badge mono" id="pod-fleet-count">1 Pod Online</div>
+
+        <div id="pod-control-bar" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="badge mono" id="pod-control-mode-badge">Auto PPO</span>
+          <button id="btn-pod-down" type="button" class="btn-action neutral" style="padding:5px 11px; font-size:0.76rem;" onclick="scalePodsDirect('down')" title="Directly remove 1 Kubernetes pod (Admin only)">
+            <img src="/static/icons/arrow-down.png" class="ui-icon ui-icon-sm" alt=""> Scale Down (-1)
+          </button>
+          <span class="badge mono" id="pod-fleet-count" style="font-weight:700;">1 Pod Online</span>
+          <button id="btn-pod-up" type="button" class="btn-action start" style="padding:5px 11px; font-size:0.76rem;" onclick="scalePodsDirect('up')" title="Directly launch 1 extra Kubernetes pod (Admin only)">
+            <img src="/static/icons/arrow-up.png" class="ui-icon ui-icon-sm ui-icon-solid" alt=""> Scale Up (+1)
+          </button>
+          <button id="btn-pod-auto" type="button" class="btn-action neutral" style="padding:5px 11px; font-size:0.76rem; display:none;" onclick="resumeAutoPods()" title="Release manual pod pin and return to autonomous PPO">
+            <img src="/static/icons/refresh.png" class="ui-icon ui-icon-sm" alt=""> Resume Auto PPO
+          </button>
+        </div>
       </div>
       <div class="panel-body">
+        <div id="pod-readonly-note" style="display:none; margin-bottom:12px; font-size:0.76rem; color:var(--text-muted);">
+          Direct pod scaling up/down is locked to Administrator login.
+        </div>
         <div class="pod-grid" id="pod-list-container"></div>
       </div>
     </div>
@@ -1662,8 +1675,7 @@ body {
             <div class="form-group">
               <label>Role</label>
               <select id="adm-new-role" class="form-control">
-                <option value="operator">Cluster Operator</option>
-                <option value="viewer">Read-Only Reviewer</option>
+                <option value="viewer">Reviewer (Read-Only)</option>
                 <option value="admin">Administrator</option>
               </select>
             </div>
@@ -2003,7 +2015,7 @@ async function handlePortalRegister(e) {
   clearAuthError();
   const full_name = document.getElementById('reg-fullname').value.trim();
   const username = document.getElementById('reg-username').value.trim();
-  const role_code = document.getElementById('reg-role').value;
+  const role_code = 'viewer';
   const email = document.getElementById('reg-email').value.trim();
   const password = document.getElementById('reg-password').value;
   const confirm = document.getElementById('reg-password-confirm').value;
@@ -2138,6 +2150,21 @@ function applyRoleRestrictions() {
     const el = document.getElementById(id);
     if (el) el.disabled = isViewer;
   });
+  document.querySelectorAll('.sim-preset-btn').forEach(btn => {
+    btn.disabled = isViewer;
+    btn.style.opacity = isViewer ? '0.5' : '1';
+    btn.style.cursor = isViewer ? 'not-allowed' : 'pointer';
+  });
+
+  const podDownBtn = document.getElementById('btn-pod-down');
+  const podUpBtn = document.getElementById('btn-pod-up');
+  const podAutoBtn = document.getElementById('btn-pod-auto');
+  const podRoNote = document.getElementById('pod-readonly-note');
+  if (podDownBtn) podDownBtn.disabled = !isAdmin;
+  if (podUpBtn) podUpBtn.disabled = !isAdmin;
+  if (podAutoBtn && !isAdmin) podAutoBtn.style.display = 'none';
+  if (podRoNote) podRoNote.style.display = isAdmin ? 'none' : 'block';
+
   const startBtn = document.getElementById('wl-start-btn');
   if (startBtn) {
     startBtn.disabled = isViewer;
@@ -2270,8 +2297,7 @@ async function loadAdminUsers() {
           <td>
             <select class="form-control" style="padding:4px 8px; font-size:0.76rem;" ${isSelf ? 'disabled' : ''} onchange="adminUpdateRole('${escapeHtml(u.username)}', this.value)">
               <option value="admin" ${u.role_code === 'admin' ? 'selected' : ''}>Administrator</option>
-              <option value="operator" ${u.role_code === 'operator' ? 'selected' : ''}>Cluster Operator</option>
-              <option value="viewer" ${u.role_code === 'viewer' ? 'selected' : ''}>Read-Only Reviewer</option>
+              <option value="viewer" ${u.role_code === 'viewer' ? 'selected' : ''}>Reviewer (Read-Only)</option>
             </select>
           </td>
           <td>${statusBadge}</td>
@@ -2422,11 +2448,54 @@ function updateModePills(modeKey) {
 }
 
 function setPreset(scen, rate, dur, cpu) {
+  if (currentUser && currentUser.role_code !== 'admin') {
+    showToast('Presets are locked in Reviewer (Read-Only) mode.', 'warning');
+    return;
+  }
   document.getElementById('wl-scenario').value = scen;
   document.getElementById('wl-rate').value = rate;
   document.getElementById('wl-duration').value = dur;
   document.getElementById('wl-cpu').value = cpu;
   showToast(`Loaded '${scen}' preset (${rate} RPS for ${dur}s). Click Start Simulation to begin.`, 'info');
+}
+
+async function scalePodsDirect(direction) {
+  try {
+    const res = await fetch('/api/pods/scale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
+      body: JSON.stringify({ direction })
+    });
+    if (res.status === 401) return logout(true);
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || 'Direct pod scaling denied.', 'warning');
+      return;
+    }
+    showToast(`Direct pod scale (${direction}): ${data.previous_replicas} -> ${data.actual_kubernetes_replicas} pods.`, 'success');
+    pollClusterState();
+  } catch (err) {
+    showToast('Error scaling pods: ' + err.message, 'error');
+  }
+}
+
+async function resumeAutoPods() {
+  try {
+    const res = await fetch('/api/pods/auto', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${authToken}` }
+    });
+    if (res.status === 401) return logout(true);
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || 'Unable to resume auto-scaling.', 'warning');
+      return;
+    }
+    showToast('Manual pod override released. Autonomous PPO scaling resumed.', 'success');
+    pollClusterState();
+  } catch (err) {
+    showToast('Error resuming auto-scaling: ' + err.message, 'error');
+  }
 }
 
 async function dispatchWorkload() {
@@ -2577,11 +2646,27 @@ async function pollClusterState() {
     document.getElementById('hz-live-rationale').textContent = c.horizon_reasoning || 'Traffic steady within active pod capacity.';
     document.getElementById('last-decision-time').textContent = 'Updated: ' + new Date().toLocaleTimeString();
 
+    const isAdmin = currentUser && currentUser.role_code === 'admin';
     const isViewer = currentUser && currentUser.role_code === 'viewer';
+    const minReps = Number(c.min_replicas || 1);
+    const maxReps = Number(c.max_replicas || 6);
+    const modeBadge = document.getElementById('pod-control-mode-badge');
+    const podDownBtn = document.getElementById('btn-pod-down');
+    const podUpBtn = document.getElementById('btn-pod-up');
+    const podAutoBtn = document.getElementById('btn-pod-auto');
+    if (modeBadge) {
+      modeBadge.textContent = c.manual_override ? `Manual Pin (${pods} Pods)` : 'Auto PPO Active';
+      modeBadge.style.color = c.manual_override ? 'var(--warning)' : 'var(--success)';
+      modeBadge.style.borderColor = c.manual_override ? 'var(--warning)' : 'var(--success)';
+    }
+    if (podDownBtn) podDownBtn.disabled = !isAdmin || pods <= minReps;
+    if (podUpBtn) podUpBtn.disabled = !isAdmin || pods >= maxReps;
+    if (podAutoBtn) podAutoBtn.style.display = (isAdmin && c.manual_override) ? 'inline-flex' : 'none';
+
     if (wl && wl.running) {
       document.getElementById('wl-start-btn').disabled = true;
       document.getElementById('wl-stop-btn').disabled = isViewer;
-      document.getElementById('wl-status-text').textContent = `Running ${wl.scenario} @ ${wl.rate || 'dynamic'} RPS (by ${wl.initiated_by || 'operator'})`;
+      document.getElementById('wl-status-text').textContent = `Running ${wl.scenario} @ ${wl.rate || 'dynamic'} RPS (by ${wl.initiated_by || 'admin'})`;
     } else {
       document.getElementById('wl-start-btn').disabled = isViewer;
       document.getElementById('wl-stop-btn').disabled = true;
@@ -2665,6 +2750,15 @@ function renderPodFleet(podsList) {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  const host = window.location.hostname || '127.0.0.1';
+  const proto = window.location.protocol || 'http:';
+  const tLink = document.getElementById('nav-link-target');
+  const pLink = document.getElementById('nav-link-prom');
+  const cLink = document.getElementById('nav-link-ctrl');
+  if (tLink) tLink.href = `${proto}//${host}:30081/`;
+  if (pLink) pLink.href = `${proto}//${host}:9090/`;
+  if (cLink) cLink.href = `${proto}//${host}:8003/docs`;
+
   setDashboardTheme(currentTheme, false);
   checkAuthSession();
 });

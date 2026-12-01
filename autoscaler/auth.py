@@ -1,11 +1,12 @@
 """Realistic SQLite-backed authentication, RBAC, session management, and audit logging.
 
-Provides:
-- Salted PBKDF2-HMAC-SHA256 password hashing (260,000 iterations) with constant-time verification
-- Signed HS256 JWT session tokens backed by revocable server-side SQLite session records
-- Account brute-force protection (5 failed attempts -> 60s lockout) and per-IP rate limiting
-- Multi-user registration, self-service password change, session revocation, and admin user CRUD
-- Comprehensive security audit log
+Two-role strict security model for cloud/AWS deployment:
+- `admin` (Administrator): Full ID/password control including direct pod scale up/down,
+  policy overrides, traffic simulation, user administration, and security audit logs.
+- `viewer` (Reviewer - Read-Only): Read-only inspection of live telemetry, charts,
+  benchmarks, and cluster health without mutation privileges.
+
+No intermediate operator role is permitted, preventing misuse of cluster resources.
 """
 
 from __future__ import annotations
@@ -32,10 +33,11 @@ LOCKOUT_SECONDS = 60
 ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "admin": {
         "label": "Administrator",
-        "description": "Full cluster control, policy overrides, user administration, and security audit access.",
+        "description": "Full cluster control: direct pod up/down scaling, policy switching, traffic simulation, and user/audit management.",
         "permissions": [
             "view_telemetry",
             "view_benchmarks",
+            "control_pods",
             "control_workload",
             "control_mode",
             "configure_app",
@@ -43,19 +45,9 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             "view_audit_logs",
         ],
     },
-    "operator": {
-        "label": "Cluster Operator",
-        "description": "Can view live telemetry, switch autoscaling policies, and run workload simulations.",
-        "permissions": [
-            "view_telemetry",
-            "view_benchmarks",
-            "control_workload",
-            "control_mode",
-        ],
-    },
     "viewer": {
-        "label": "Read-Only Reviewer",
-        "description": "Audit and evaluation access to live telemetry and benchmarks without mutation rights.",
+        "label": "Reviewer (Read-Only)",
+        "description": "Read-only access to view live telemetry, scaling charts, and benchmarks without cluster control.",
         "permissions": [
             "view_telemetry",
             "view_benchmarks",
@@ -105,7 +97,7 @@ def validate_password_strength(password: str, username: str = "") -> str | None:
 
 
 class AuthManager:
-    """Thread-safe SQLite authentication & RBAC manager."""
+    """Thread-safe SQLite authentication & two-role (Admin / Reviewer) RBAC manager."""
 
     def __init__(self, db_path: Path | str, secret_file: Path | str | None = None) -> None:
         self.db_path = Path(db_path)
@@ -117,6 +109,7 @@ class AuthManager:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._init_schema()
+        self._migrate_remove_operator_role()
         self._seed_initial_accounts()
 
     def _load_or_create_secret(self, secret_file: Path | str | None) -> bytes:
@@ -145,7 +138,7 @@ class AuthManager:
                     username TEXT UNIQUE NOT NULL,
                     email TEXT UNIQUE NOT NULL,
                     full_name TEXT NOT NULL,
-                    role_code TEXT NOT NULL CHECK (role_code IN ('admin', 'operator', 'viewer')),
+                    role_code TEXT NOT NULL CHECK (role_code IN ('admin', 'viewer')),
                     password_salt TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
                     is_active INTEGER NOT NULL DEFAULT 1,
@@ -182,15 +175,56 @@ class AuthManager:
             )
             self._conn.commit()
 
+    def _migrate_remove_operator_role(self) -> None:
+        """Remove legacy operator role/accounts so only admin and viewer (Reviewer) exist."""
+        with self._lock:
+            table_sql = self._conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+            ).fetchone()
+            self._conn.execute("DELETE FROM users WHERE role_code = 'operator' OR username = 'operator'")
+            if table_sql and "'operator'" in (table_sql["sql"] or ""):
+                self._conn.execute("PRAGMA foreign_keys = OFF")
+                self._conn.executescript(
+                    """
+                    CREATE TABLE users_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT UNIQUE NOT NULL,
+                        email TEXT UNIQUE NOT NULL,
+                        full_name TEXT NOT NULL,
+                        role_code TEXT NOT NULL CHECK (role_code IN ('admin', 'viewer')),
+                        password_salt TEXT NOT NULL,
+                        password_hash TEXT NOT NULL,
+                        is_active INTEGER NOT NULL DEFAULT 1,
+                        theme TEXT NOT NULL DEFAULT 'dark',
+                        failed_attempts INTEGER NOT NULL DEFAULT 0,
+                        locked_until REAL NOT NULL DEFAULT 0,
+                        created_at REAL NOT NULL,
+                        last_login_at REAL
+                    );
+                    INSERT INTO users_new
+                    SELECT id, username, email, full_name,
+                           CASE WHEN role_code IN ('admin', 'viewer') THEN role_code ELSE 'viewer' END,
+                           password_salt, password_hash, is_active, theme, failed_attempts, locked_until,
+                           created_at, last_login_at
+                    FROM users;
+                    DROP TABLE users;
+                    ALTER TABLE users_new RENAME TO users;
+                    """
+                )
+                self._conn.execute("PRAGMA foreign_keys = ON")
+            self._conn.commit()
+
     def _seed_initial_accounts(self) -> None:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
             if row and row["cnt"] > 0:
                 return
             now = time.time()
+            admin_user = os.getenv("ADMIN_USERNAME", "admin").strip().lower() or "admin"
+            admin_pass = os.getenv("ADMIN_PASSWORD", "Admin@2026")
+            admin_email = os.getenv("ADMIN_EMAIL", "admin@autoscaler.local")
             defaults = [
-                ("admin", "admin@autoscaler.local", "System Administrator", "admin", "Admin@2026", "dark"),
-                ("operator", "operator@autoscaler.local", "Cluster Operator", "operator", "Operator@2026", "dark"),
+                (admin_user, admin_email, "System Administrator", "admin", admin_pass, "dark"),
                 ("reviewer", "reviewer@autoscaler.local", "Faculty Reviewer", "viewer", "Reviewer@2026", "light"),
             ]
             for username, email, full_name, role_code, raw_pw, theme in defaults:
@@ -205,7 +239,7 @@ class AuthManager:
                     (username, email, full_name, role_code, salt, pw_hash, theme, now),
                 )
             self._conn.commit()
-            self.log_event("SYSTEM_BOOTSTRAP", "system", "127.0.0.1", True, "Initialized default RBAC accounts.")
+            self.log_event("SYSTEM_BOOTSTRAP", "system", "127.0.0.1", True, "Initialized Admin and Read-Only Reviewer accounts.")
 
     def _serialize_user(self, row: sqlite3.Row) -> dict[str, Any]:
         role_code = row["role_code"]
@@ -359,7 +393,6 @@ class AuthManager:
                     "detail": f"Invalid username/email or password ({remaining_tries} attempts remaining before lockout)."
                 }
 
-            # Successful authentication
             self._ip_failures.pop(ip_address, None)
             self._conn.execute(
                 "UPDATE users SET failed_attempts = 0, locked_until = 0, last_login_at = ? WHERE id = ?",
@@ -396,11 +429,11 @@ class AuthManager:
         email: str,
         full_name: str,
         password: str,
-        requested_role: str = "operator",
+        requested_role: str = "viewer",
         ip_address: str = "127.0.0.1",
         allow_admin: bool = False,
     ) -> tuple[int, dict[str, Any]]:
-        """Register a new user with validation and salted PBKDF2 hashing."""
+        """Register a user. Self-registration is strictly locked to Read-Only Reviewer (`viewer`)."""
         clean_user = username.strip().lower()
         clean_email = email.strip().lower()
         clean_name = " ".join(full_name.strip().split())
@@ -416,9 +449,9 @@ class AuthManager:
         if pw_error:
             return 400, {"detail": pw_error}
 
-        allowed_roles = ("admin", "operator", "viewer") if allow_admin else ("operator", "viewer")
+        allowed_roles = ("admin", "viewer") if allow_admin else ("viewer",)
         if requested_role not in allowed_roles:
-            return 403, {"detail": "Self-registration is limited to Cluster Operator or Read-Only Reviewer roles."}
+            return 403, {"detail": "Self-registration is strictly limited to Reviewer (Read-Only) accounts. Only Administrators can manage cluster controls."}
 
         salt, pw_hash = hash_password(password)
         now = time.time()
@@ -521,7 +554,6 @@ class AuthManager:
                 "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
                 (salt, pw_hash, row["id"]),
             )
-            # Revoke all other sessions upon password change
             self._conn.execute(
                 "UPDATE sessions SET revoked = 1 WHERE user_id = ? AND token_id != ?",
                 (row["id"], current_token_id),
@@ -582,7 +614,7 @@ class AuthManager:
         ip_address: str = "127.0.0.1",
     ) -> tuple[int, dict[str, Any]]:
         if role_code is not None and role_code not in ROLE_DEFINITIONS:
-            return 400, {"detail": "Invalid role code."}
+            return 400, {"detail": "Invalid role code. Allowed roles: admin, viewer."}
         if actor_username == target_username and (is_active is False or (role_code and role_code != "admin")):
             return 400, {"detail": "Administrators cannot deactivate or demote their own active account."}
 

@@ -62,7 +62,7 @@ class RegisterRequest(BaseModel):
     email: str
     full_name: str
     password: str
-    role_code: str = Field(default="operator")
+    role_code: str = Field(default="viewer")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -75,13 +75,18 @@ class AdminCreateUserRequest(BaseModel):
     email: str
     full_name: str
     password: str
-    role_code: str = Field(default="operator", pattern="^(admin|operator|viewer)$")
+    role_code: str = Field(default="viewer", pattern="^(admin|viewer)$")
 
 
 class AdminUpdateUserRequest(BaseModel):
-    role_code: Optional[str] = Field(default=None, pattern="^(admin|operator|viewer)$")
+    role_code: Optional[str] = Field(default=None, pattern="^(admin|viewer)$")
     is_active: Optional[bool] = None
     unlock: bool = False
+
+
+class DirectScaleRequest(BaseModel):
+    direction: str = Field(pattern="^(up|down|set)$")
+    replicas: Optional[int] = Field(default=None, ge=1, le=20)
 
 
 class PreferencesRequest(BaseModel):
@@ -492,9 +497,13 @@ def set_mode(
 ) -> dict[str, str]:
     global current_mode
     user = _get_current_user(authorization)
-    _require_permission(user, "control_mode", "Read-only accounts cannot alter cluster scaling mode.")
+    _require_permission(user, "control_mode", "Only Administrator accounts can alter cluster scaling mode.")
     prev_mode = current_mode
     current_mode = request.mode
+    try:
+        requests.post(f"{CONTROLLER_URL.rstrip('/')}/scale/auto", timeout=3)
+    except Exception:
+        pass
     auth_manager.log_event(
         "POLICY_CHANGED",
         user["username"],
@@ -503,6 +512,69 @@ def set_mode(
         f"Switched scaling policy from '{prev_mode}' to '{current_mode}'.",
     )
     return {"mode": current_mode}
+
+
+@app.post("/api/pods/scale")
+def direct_scale_pods(
+    request: DirectScaleRequest,
+    http_request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict[str, object]:
+    """Admin-only direct manual pod scaling (+1, -1, or exact replica count)."""
+    user = _get_current_user(authorization)
+    _require_permission(
+        user,
+        "control_pods",
+        "Only Administrator accounts can directly scale Kubernetes pods up or down.",
+    )
+    try:
+        res = requests.post(
+            f"{CONTROLLER_URL.rstrip('/')}/scale",
+            json={"direction": request.direction, "replicas": request.replicas},
+            timeout=8,
+        )
+        res.raise_for_status()
+        payload = res.json()
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Controller scaling error: {exc}") from exc
+
+    auth_manager.log_event(
+        "POD_SCALED_DIRECT",
+        user["username"],
+        _client_ip(http_request),
+        True,
+        f"Direct scale ({request.direction}): {payload.get('previous_replicas')} -> {payload.get('actual_kubernetes_replicas')} pods.",
+    )
+    return payload
+
+
+@app.post("/api/pods/auto")
+def resume_pod_autoscaling(
+    http_request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict[str, object]:
+    """Admin-only endpoint to release manual pod pin and resume autonomous PPO/HPA."""
+    user = _get_current_user(authorization)
+    _require_permission(
+        user,
+        "control_pods",
+        "Only Administrator accounts can toggle autonomous pod scaling.",
+    )
+    try:
+        res = requests.post(f"{CONTROLLER_URL.rstrip('/')}/scale/auto", timeout=5)
+        res.raise_for_status()
+        payload = res.json()
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Controller error: {exc}") from exc
+
+    auth_manager.log_event(
+        "AUTOSCALING_RESUMED",
+        user["username"],
+        _client_ip(http_request),
+        True,
+        "Released manual pod lock and resumed autonomous scaling.",
+    )
+    return payload
 
 
 @app.get("/api/comparison")

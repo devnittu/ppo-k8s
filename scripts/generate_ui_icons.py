@@ -335,6 +335,20 @@ def icon_plus() -> Image.Image:
     return img
 
 
+def icon_arrow_up() -> Image.Image:
+    img, draw = _new_canvas()
+    _line_pts(draw, [(256, 408), (256, 108)], width=STROKE)
+    _line_pts(draw, [(136, 224), (256, 104), (376, 224)], width=STROKE)
+    return img
+
+
+def icon_arrow_down() -> Image.Image:
+    img, draw = _new_canvas()
+    _line_pts(draw, [(256, 104), (256, 404)], width=STROKE)
+    _line_pts(draw, [(136, 288), (256, 408), (376, 288)], width=STROKE)
+    return img
+
+
 def main() -> None:
     draw_brand_logo()
     builders = {
@@ -370,6 +384,8 @@ def main() -> None:
         "ramp": icon_ramp,
         "periodic": icon_periodic,
         "plus": icon_plus,
+        "arrow-up": icon_arrow_up,
+        "arrow-down": icon_arrow_down,
     }
     for name, fn in builders.items():
         _save_icon(fn(), name)

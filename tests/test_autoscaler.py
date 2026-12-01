@@ -44,6 +44,28 @@ class AutoscalerTests(unittest.TestCase):
         self.assertEqual(payload["action"], "hold")
         self.assertEqual(payload["recommended_replicas"], 2)
 
+    @patch("autoscaler.controller.scaler")
+    def test_manual_scale_up_down_and_resume_auto(self, mock_scaler):
+        mock_scaler.enabled = False
+        mock_scaler.current_replicas.return_value = 1
+        mock_scaler.scale.return_value = type("SR", (), {"replicas": 2, "applied": False})()
+
+        client = TestClient(app)
+        up = client.post("/scale", json={"direction": "up"})
+        self.assertEqual(up.status_code, 200)
+        self.assertEqual(up.json()["actual_kubernetes_replicas"], 2)
+        self.assertTrue(up.json()["manual_override"])
+
+        mock_scaler.current_replicas.return_value = 2
+        mock_scaler.scale.return_value = type("SR", (), {"replicas": 1, "applied": False})()
+        down = client.post("/scale", json={"direction": "down"})
+        self.assertEqual(down.status_code, 200)
+        self.assertEqual(down.json()["actual_kubernetes_replicas"], 1)
+
+        auto = client.post("/scale/auto")
+        self.assertEqual(auto.status_code, 200)
+        self.assertFalse(auto.json()["manual_override"])
+
 
 if __name__ == "__main__":
     unittest.main()
