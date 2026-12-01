@@ -22,7 +22,7 @@ kubectl -n autoscaling-demo delete svc ppo-controller dashboard prometheus --ign
 # Wait for demo-app to be ready
 echo "Waiting for demo-app to roll out..."
 kubectl -n autoscaling-demo rollout restart deployment/demo-app
-kubectl -n autoscaling-demo rollout status deployment/demo-app --timeout=60s
+kubectl -n autoscaling-demo rollout status deployment/demo-app --timeout=180s
 
 echo "Kubernetes deployment complete. Active pods:"
 kubectl -n autoscaling-demo get pods -o wide
