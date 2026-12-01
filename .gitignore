@@ -13,3 +13,5 @@ htmlcov/
 .logs/
 data/auth.db
 data/.auth_secret
+data/dataset.csv
+data/container_usage_clean.csv

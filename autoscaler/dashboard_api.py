@@ -27,6 +27,7 @@ from autoscaler.auth import AuthManager
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 TARGET_URL = os.getenv("TARGET_URL", "http://127.0.0.1:8001")
+TARGET_PUBLIC_URL = os.getenv("TARGET_PUBLIC_URL", "")
 CONTROLLER_URL = os.getenv("CONTROLLER_URL", "http://127.0.0.1:8003")
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090")
 RESULTS_DIR = Path(os.getenv("RESULTS_DIR", ROOT_DIR / "results"))
@@ -688,6 +689,7 @@ def state(
         decision.raise_for_status()
         return {
             "target": target.json(),
+            "target_public_url": TARGET_PUBLIC_URL,
             "controller": decision.json(),
             "replicas": _pod_metrics(),
             "workload": workload_state,

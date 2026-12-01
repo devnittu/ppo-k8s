@@ -2570,6 +2570,11 @@ async function pollClusterState() {
     const wl = data.workload || {};
     const reps = data.replicas || [];
 
+    if (data.target_public_url) {
+      const tLink = document.getElementById('nav-link-target');
+      if (tLink) tLink.href = data.target_public_url;
+    }
+
     updateModePills(data.mode);
 
     const rps = Number(c.request_rate_rps !== undefined ? c.request_rate_rps : (t.request_rate_rps || 0));
