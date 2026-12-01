@@ -1,109 +1,94 @@
 """Live dashboard API connecting the web interface to controller, target app, and research studies.
 
 Features:
- - User Authentication (login, logout, session tokens, user roles & permissions)
- - Theme Customization (dark, light, nord, terminal preferences persistence)
+ - Realistic SQLite-backed authentication (PBKDF2 salted hashing, signed HS256 tokens, session revocation, lockout)
+ - Multi-user registration and Administrator RBAC user/audit management
+ - Theme customization persistence per user (dark, light, nord, terminal)
  - Real-time telemetry bridge between Prometheus, PPO Controller, and Web UI
- - Role-based access control for scaling controls and workload simulation
+ - Static PNG icon assets served under /static
 """
 
 import csv
-import hashlib
 import os
-import secrets
+import random
 import threading
 import time
-import random
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
 import requests
-from fastapi import FastAPI, HTTPException, Header, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from autoscaler.auth import AuthManager
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
 TARGET_URL = os.getenv("TARGET_URL", "http://127.0.0.1:8001")
 CONTROLLER_URL = os.getenv("CONTROLLER_URL", "http://127.0.0.1:8003")
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090")
-RESULTS_DIR = Path(os.getenv("RESULTS_DIR", Path(__file__).resolve().parents[1] / "results"))
-WEB = Path(os.getenv("WEB_PATH", Path(__file__).resolve().parents[1] / "web" / "live.html"))
+RESULTS_DIR = Path(os.getenv("RESULTS_DIR", ROOT_DIR / "results"))
+AUTH_DB_PATH = Path(os.getenv("AUTH_DB_PATH", ROOT_DIR / "data" / "auth.db"))
+
+WEB = Path(os.getenv("WEB_PATH", ROOT_DIR / "web" / "live.html"))
 if not WEB.exists() and Path("/app/web/live.html").exists():
     WEB = Path("/app/web/live.html")
 
-app = FastAPI(title="Autoscaling Live Dashboard", version="2.5.0")
+STATIC_DIR = WEB.parent / "static"
+
+app = FastAPI(title="Autoscaling Live Dashboard", version="3.0.0")
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+auth_manager = AuthManager(AUTH_DB_PATH)
+
 workload_thread: threading.Thread | None = None
 workload_stop = threading.Event()
 workload_state: dict[str, object] = {"running": False, "scenario": None, "rate": 0}
 WORKLOAD_MAX_WORKERS = 600
 current_mode: str = "forecasting_ppo"
 
-# ─── USER AUTHENTICATION & ROLE MANAGEMENT ───────────────────────────────────────
-
-def _hash_pw(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
-
-USERS_DB = {
-    "admin": {
-        "username": "admin",
-        "password_hash": _hash_pw("admin123"),
-        "name": "System Administrator",
-        "role": "Administrator",
-        "role_code": "admin",
-        "email": "admin@cloudk8s.local",
-        "avatar": "👨‍💼",
-        "theme": "dark",
-        "description": "Full cluster administration, scaling mode override & traffic injection privileges.",
-        "permissions": ["control_workload", "control_mode", "configure_app", "view_telemetry"]
-    },
-    "operator": {
-        "username": "operator",
-        "password_hash": _hash_pw("operator123"),
-        "name": "DevOps Engineer",
-        "role": "DevOps Operator",
-        "role_code": "operator",
-        "email": "devops@cloudk8s.local",
-        "avatar": "⚙️",
-        "theme": "dark",
-        "description": "Cluster operator with traffic generation, calibration & monitoring permissions.",
-        "permissions": ["control_workload", "control_mode", "view_telemetry"]
-    },
-    "evaluator": {
-        "username": "evaluator",
-        "password_hash": _hash_pw("evaluator123"),
-        "name": "Faculty Evaluator",
-        "role": "Reviewer / Evaluator",
-        "role_code": "evaluator",
-        "email": "evaluator@gat.ac.in",
-        "avatar": "🎓",
-        "theme": "light",
-        "description": "Academic committee evaluation mode with read-only benchmark and audit access.",
-        "permissions": ["view_telemetry", "view_benchmarks"]
-    },
-    "nitin": {
-        "username": "nitin",
-        "password_hash": _hash_pw("nitin123"),
-        "name": "Nitin J (Lead Researcher)",
-        "role": "Research Lead",
-        "role_code": "admin",
-        "email": "nitin@gat.ac.in",
-        "avatar": "🚀",
-        "theme": "dark",
-        "description": "Primary investigator & system developer with full administrative control plane access.",
-        "permissions": ["control_workload", "control_mode", "configure_app", "view_telemetry"]
-    }
-}
-
-ACTIVE_SESSIONS: dict[str, dict] = {}
 
 class LoginRequest(BaseModel):
     username: str
     password: str
+    remember_me: bool = False
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    full_name: str
+    password: str
+    role_code: str = Field(default="operator")
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class AdminCreateUserRequest(BaseModel):
+    username: str
+    email: str
+    full_name: str
+    password: str
+    role_code: str = Field(default="operator", pattern="^(admin|operator|viewer)$")
+
+
+class AdminUpdateUserRequest(BaseModel):
+    role_code: Optional[str] = Field(default=None, pattern="^(admin|operator|viewer)$")
+    is_active: Optional[bool] = None
+    unlock: bool = False
+
 
 class PreferencesRequest(BaseModel):
     theme: str = Field(default="dark", pattern="^(dark|light|nord|terminal)$")
     auto_refresh: bool = True
     refresh_interval_ms: int = Field(default=1000, ge=500, le=5000)
+
 
 class WorkloadRequest(BaseModel):
     scenario: str = Field(pattern="^(steady|spike|ramp|periodic)$")
@@ -111,59 +96,105 @@ class WorkloadRequest(BaseModel):
     duration_seconds: int = Field(default=120, ge=1, le=3600)
     cpu_work_ms: float = Field(default=25, ge=0, le=500)
 
+
 class ModeRequest(BaseModel):
     mode: str = Field(pattern="^(forecasting_ppo|ppo_only|hpa)$")
 
+
+def _client_ip(req: Optional[Request]) -> str:
+    if req is None:
+        return "127.0.0.1"
+    fwd = req.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return req.client.host if req.client else "127.0.0.1"
+
+
+def _extract_bearer(authorization: Optional[str]) -> str | None:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(" ")
+    if len(parts) == 2 and parts[0].lower() == "bearer":
+        return parts[1].strip()
+    if len(parts) == 1:
+        return parts[0].strip()
+    return None
+
+
 def _get_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    """Helper to extract user from Authorization header. Rejects missing or invalid tokens."""
-    if authorization:
-        parts = authorization.split(" ")
-        token = parts[1] if len(parts) == 2 else parts[0]
-        if token in ACTIVE_SESSIONS:
-            username = ACTIVE_SESSIONS[token]["username"]
-            if username in USERS_DB:
-                user = USERS_DB[username].copy()
-                user.pop("password_hash", None)
-                user["token"] = token
-                user["authenticated"] = True
-                return user
+    """Verify Bearer JWT token against SQLite session table and active user state."""
+    token = _extract_bearer(authorization)
+    if token:
+        user = auth_manager.verify_token(token)
+        if user:
+            return user
     raise HTTPException(
         status_code=401,
-        detail="Authentication required. Please sign in with a valid account."
+        detail="Authentication required. Please sign in with valid credentials.",
     )
 
 
+def _require_permission(user: dict, permission: str, reason: str) -> None:
+    if permission not in user.get("permissions", []):
+        raise HTTPException(status_code=403, detail=reason)
+
+
+# ─── AUTHENTICATION & SECURITY ROUTES ──────────────────────────────────────────
+
 @app.post("/api/auth/login")
-def login(req: LoginRequest) -> dict:
-    username = req.username.strip().lower()
-    user_record = USERS_DB.get(username)
-    if not user_record or user_record["password_hash"] != _hash_pw(req.password):
-        raise HTTPException(status_code=401, detail="Invalid username or password. Available demo accounts: admin/admin123, operator/operator123, evaluator/evaluator123, nitin/nitin123")
-    
-    token = secrets.token_hex(20)
-    ACTIVE_SESSIONS[token] = {
-        "username": username,
-        "login_time": time.time(),
-        "role": user_record["role_code"]
-    }
-    
-    user_data = user_record.copy()
-    user_data.pop("password_hash", None)
+def login(payload: LoginRequest, request: Request) -> dict:
+    status_code, result = auth_manager.authenticate(
+        identifier=payload.username,
+        password=payload.password,
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+        remember_me=payload.remember_me,
+    )
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=result["detail"])
+    return result
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(payload: RegisterRequest, request: Request) -> dict:
+    ip = _client_ip(request)
+    status_code, reg_result = auth_manager.register_user(
+        username=payload.username,
+        email=payload.email,
+        full_name=payload.full_name,
+        password=payload.password,
+        requested_role=payload.role_code,
+        ip_address=ip,
+        allow_admin=False,
+    )
+    if status_code != 201:
+        raise HTTPException(status_code=status_code, detail=reg_result["detail"])
+
+    # Issue a real signed session immediately after registration
+    auth_status, auth_result = auth_manager.authenticate(
+        identifier=payload.username,
+        password=payload.password,
+        ip_address=ip,
+        user_agent=request.headers.get("user-agent", ""),
+        remember_me=False,
+    )
+    if auth_status != 200:
+        return reg_result
     return {
         "success": True,
-        "token": token,
-        "user": user_data,
-        "message": f"Welcome back, {user_record['name']}!"
+        "token": auth_result["token"],
+        "expires_at": auth_result["expires_at"],
+        "user": auth_result["user"],
+        "message": "Account created and signed in.",
     }
 
 
 @app.post("/api/auth/logout")
-def logout(authorization: Optional[str] = Header(None)) -> dict:
-    if authorization:
-        parts = authorization.split(" ")
-        token = parts[1] if len(parts) == 2 else parts[0]
-        ACTIVE_SESSIONS.pop(token, None)
-    return {"success": True, "message": "Successfully signed out."}
+def logout(request: Request, authorization: Optional[str] = Header(None)) -> dict:
+    token = _extract_bearer(authorization)
+    if token:
+        auth_manager.logout_token(token, ip_address=_client_ip(request))
+    return {"success": True, "message": "Session revoked and signed out."}
 
 
 @app.get("/api/auth/me")
@@ -172,49 +203,158 @@ def get_me(authorization: Optional[str] = Header(None)) -> dict:
     return {"user": user}
 
 
-@app.get("/api/auth/users")
-def list_available_users() -> list[dict]:
-    """Expose available test profiles so reviewers and students can easily switch accounts."""
-    out = []
-    for uname, data in USERS_DB.items():
-        out.append({
-            "username": uname,
-            "name": data["name"],
-            "role": data["role"],
-            "role_code": data["role_code"],
-            "email": data["email"],
-            "avatar": data["avatar"],
-            "theme": data["theme"],
-            "description": data["description"]
-        })
-    return out
+@app.post("/api/auth/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
+    user = _get_current_user(authorization)
+    status_code, result = auth_manager.change_password(
+        username=user["username"],
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        current_token_id=user["token_id"],
+        ip_address=_client_ip(request),
+    )
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=result["detail"])
+    return result
 
+
+@app.get("/api/auth/sessions")
+def list_my_sessions(authorization: Optional[str] = Header(None)) -> list[dict]:
+    user = _get_current_user(authorization)
+    return auth_manager.list_user_sessions(user["id"], user["token_id"])
+
+
+@app.delete("/api/auth/sessions/{token_id}")
+def revoke_my_session(
+    token_id: str,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
+    user = _get_current_user(authorization)
+    ok = auth_manager.revoke_user_session(user["id"], token_id, user["username"], _client_ip(request))
+    if not ok:
+        raise HTTPException(status_code=404, detail="Session not found or already revoked.")
+    return {"success": True}
+
+
+# ─── ADMIN USER MANAGEMENT & AUDIT LOGS ────────────────────────────────────────
+
+@app.get("/api/admin/users")
+def admin_list_users(authorization: Optional[str] = Header(None)) -> list[dict]:
+    user = _get_current_user(authorization)
+    _require_permission(user, "manage_users", "Administrator privileges required to view user directory.")
+    return auth_manager.list_all_users()
+
+
+@app.post("/api/admin/users", status_code=201)
+def admin_create_user(
+    payload: AdminCreateUserRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
+    user = _get_current_user(authorization)
+    _require_permission(user, "manage_users", "Administrator privileges required to create users.")
+    status_code, result = auth_manager.register_user(
+        username=payload.username,
+        email=payload.email,
+        full_name=payload.full_name,
+        password=payload.password,
+        requested_role=payload.role_code,
+        ip_address=_client_ip(request),
+        allow_admin=True,
+    )
+    if status_code != 201:
+        raise HTTPException(status_code=status_code, detail=result["detail"])
+    auth_manager.log_event(
+        "ADMIN_USER_CREATED",
+        user["username"],
+        _client_ip(request),
+        True,
+        f"Created account '{payload.username}' with role '{payload.role_code}'.",
+    )
+    return result
+
+
+@app.patch("/api/admin/users/{target_username}")
+def admin_update_user(
+    target_username: str,
+    payload: AdminUpdateUserRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
+    user = _get_current_user(authorization)
+    _require_permission(user, "manage_users", "Administrator privileges required to modify users.")
+    status_code, result = auth_manager.admin_update_user(
+        actor_username=user["username"],
+        target_username=target_username,
+        role_code=payload.role_code,
+        is_active=payload.is_active,
+        unlock=payload.unlock,
+        ip_address=_client_ip(request),
+    )
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=result["detail"])
+    return result
+
+
+@app.delete("/api/admin/users/{target_username}")
+def admin_delete_user(
+    target_username: str,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
+    user = _get_current_user(authorization)
+    _require_permission(user, "manage_users", "Administrator privileges required to delete users.")
+    status_code, result = auth_manager.admin_delete_user(
+        actor_username=user["username"],
+        target_username=target_username,
+        ip_address=_client_ip(request),
+    )
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=result["detail"])
+    return result
+
+
+@app.get("/api/admin/audit-logs")
+def admin_audit_logs(
+    limit: int = Query(default=60, ge=1, le=200),
+    authorization: Optional[str] = Header(None),
+) -> list[dict]:
+    user = _get_current_user(authorization)
+    _require_permission(user, "view_audit_logs", "Administrator privileges required to view security audit logs.")
+    return auth_manager.list_audit_logs(limit=limit)
+
+
+# ─── USER PREFERENCES ──────────────────────────────────────────────────────────
 
 @app.get("/api/user/preferences")
 def get_preferences(authorization: Optional[str] = Header(None)) -> dict:
     user = _get_current_user(authorization)
-    uname = user.get("username", "admin")
-    theme = USERS_DB.get(uname, {}).get("theme", "dark")
     return {
-        "theme": theme,
+        "theme": user.get("theme", "dark"),
         "auto_refresh": True,
-        "refresh_interval_ms": 1000
+        "refresh_interval_ms": 1000,
     }
 
 
 @app.post("/api/user/preferences")
-def update_preferences(req: PreferencesRequest, authorization: Optional[str] = Header(None)) -> dict:
+def update_preferences(
+    req: PreferencesRequest,
+    authorization: Optional[str] = Header(None),
+) -> dict:
     user = _get_current_user(authorization)
-    uname = user.get("username", "admin")
-    if uname in USERS_DB:
-        USERS_DB[uname]["theme"] = req.theme
+    auth_manager.update_theme(user["username"], req.theme)
     return {
         "success": True,
         "preferences": {
             "theme": req.theme,
             "auto_refresh": req.auto_refresh,
-            "refresh_interval_ms": req.refresh_interval_ms
-        }
+            "refresh_interval_ms": req.refresh_interval_ms,
+        },
     }
 
 
@@ -289,17 +429,21 @@ def _run_workload(request: WorkloadRequest) -> None:
 
 
 @app.post("/api/workload")
-def start_workload(request: WorkloadRequest, authorization: Optional[str] = Header(None)) -> dict[str, object]:
+def start_workload(
+    request: WorkloadRequest,
+    http_request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict[str, object]:
     global workload_thread, workload_stop, workload_state
     user = _get_current_user(authorization)
-    if "control_workload" not in user.get("permissions", []):
-        raise HTTPException(
-            status_code=403,
-            detail=f"User role '{user.get('role')}' has read-only privileges and cannot dispatch live traffic. Sign in as Administrator or DevOps Operator to execute traffic tests."
-        )
+    _require_permission(
+        user,
+        "control_workload",
+        f"Role '{user.get('role')}' has read-only access and cannot dispatch cluster load.",
+    )
 
     if workload_thread and workload_thread.is_alive():
-        raise HTTPException(status_code=409, detail="A workload is already running")
+        raise HTTPException(status_code=409, detail="A workload simulation is already running.")
     config = requests.post(
         f"{TARGET_URL.rstrip('/')}/config/workload",
         json={"cpu_work_ms": request.cpu_work_ms},
@@ -313,35 +457,58 @@ def start_workload(request: WorkloadRequest, authorization: Optional[str] = Head
         "rate": request.rate,
         "duration_seconds": request.duration_seconds,
         "cpu_work_ms": request.cpu_work_ms,
-        "initiated_by": user.get("name")
+        "initiated_by": user.get("name"),
     }
     workload_thread = threading.Thread(target=_run_workload, args=(request,), daemon=True)
     workload_thread.start()
+    auth_manager.log_event(
+        "WORKLOAD_DISPATCHED",
+        user["username"],
+        _client_ip(http_request),
+        True,
+        f"Started {request.scenario} at {request.rate or 'auto'} RPS for {request.duration_seconds}s.",
+    )
     return workload_state
 
 
 @app.post("/api/workload/stop")
-def stop_workload(authorization: Optional[str] = Header(None)) -> dict[str, object]:
+def stop_workload(
+    http_request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict[str, object]:
     user = _get_current_user(authorization)
-    if "control_workload" not in user.get("permissions", []):
-        raise HTTPException(status_code=403, detail="Read-only account cannot modify workloads.")
+    _require_permission(user, "control_workload", "Read-only accounts cannot modify active workloads.")
     workload_stop.set()
     workload_state["running"] = False
+    auth_manager.log_event("WORKLOAD_STOPPED", user["username"], _client_ip(http_request), True, "Stopped workload generator.")
     return workload_state
 
 
 @app.post("/api/mode")
-def set_mode(request: ModeRequest, authorization: Optional[str] = Header(None)) -> dict[str, str]:
+def set_mode(
+    request: ModeRequest,
+    http_request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict[str, str]:
     global current_mode
     user = _get_current_user(authorization)
-    if "control_mode" not in user.get("permissions", []):
-        raise HTTPException(status_code=403, detail="Read-only account cannot alter cluster scaling mode.")
+    _require_permission(user, "control_mode", "Read-only accounts cannot alter cluster scaling mode.")
+    prev_mode = current_mode
     current_mode = request.mode
+    auth_manager.log_event(
+        "POLICY_CHANGED",
+        user["username"],
+        _client_ip(http_request),
+        True,
+        f"Switched scaling policy from '{prev_mode}' to '{current_mode}'.",
+    )
     return {"mode": current_mode}
 
 
 @app.get("/api/comparison")
-def get_comparison() -> list[dict[str, object]]:
+def get_comparison(authorization: Optional[str] = Header(None)) -> list[dict[str, object]]:
+    user = _get_current_user(authorization)
+    _require_permission(user, "view_benchmarks", "Permission required.")
     csv_file = RESULTS_DIR / "autoscaler_comparison.csv"
     if not csv_file.exists():
         return []
@@ -351,7 +518,9 @@ def get_comparison() -> list[dict[str, object]]:
 
 
 @app.get("/api/study")
-def get_study() -> list[dict[str, object]]:
+def get_study(authorization: Optional[str] = Header(None)) -> list[dict[str, object]]:
+    user = _get_current_user(authorization)
+    _require_permission(user, "view_benchmarks", "Permission required.")
     csv_file = RESULTS_DIR / "study_horizons.csv"
     if not csv_file.exists():
         return []
@@ -362,8 +531,10 @@ def get_study() -> list[dict[str, object]]:
 
 
 @app.get("/api/history")
-def get_history() -> list[dict]:
+def get_history(authorization: Optional[str] = Header(None)) -> list[dict]:
     """Proxy scaling decision history from the controller."""
+    user = _get_current_user(authorization)
+    _require_permission(user, "view_telemetry", "Permission required.")
     try:
         res = requests.get(f"{CONTROLLER_URL.rstrip('/')}/history", timeout=3)
         res.raise_for_status()
@@ -409,16 +580,11 @@ def _pod_metrics() -> list[dict[str, object]]:
 
 @app.get("/api/health")
 def health_check() -> dict[str, object]:
-    """Health check endpoint for Prometheus and automated test probes."""
+    """Minimal public health check probe without leaking cluster configuration."""
     return {
         "status": "healthy",
         "service": "dashboard_api",
-        "version": "2.5.0",
-        "mode": current_mode,
-        "workload_running": workload_state.get("running", False),
-        "target_url": TARGET_URL,
-        "controller_url": CONTROLLER_URL,
-        "prometheus_url": PROMETHEUS_URL
+        "version": "3.0.0",
     }
 
 
@@ -433,7 +599,12 @@ def todo_app_redirect():
 
 
 @app.get("/api/state")
-def state(horizon: int = Query(default=3, ge=1, le=12)) -> dict[str, object]:
+def state(
+    horizon: int = Query(default=3, ge=1, le=12),
+    authorization: Optional[str] = Header(None),
+) -> dict[str, object]:
+    user = _get_current_user(authorization)
+    _require_permission(user, "view_telemetry", "Permission required to read cluster state.")
     try:
         target = requests.get(f"{TARGET_URL.rstrip('/')}/metrics", timeout=5)
         target.raise_for_status()

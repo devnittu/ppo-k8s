@@ -11,3 +11,5 @@ htmlcov/
 .pids/
 .prometheus-data/
 .logs/
+data/auth.db
+data/.auth_secret
