@@ -1,0 +1,410 @@
+{
+  "captured_at": "2026-12-02 14:29:51 UTC",
+  "ec2_ip": "32.202.60.12",
+  "tunnel_url": "https://bigger-horizon-bath-rug.trycloudflare.com",
+  "endpoints": [
+    {
+      "name": "Cloudflare HTTPS Dashboard",
+      "url": "https://bigger-horizon-bath-rug.trycloudflare.com/api/health",
+      "status": 200,
+      "latency_ms": 985.5
+    },
+    {
+      "name": "Cloudflare HTTPS Target App Proxy",
+      "url": "https://bigger-horizon-bath-rug.trycloudflare.com/target/",
+      "status": 200,
+      "latency_ms": 525.1
+    },
+    {
+      "name": "Cloudflare HTTPS Target Todo API",
+      "url": "https://bigger-horizon-bath-rug.trycloudflare.com/target/api/todos",
+      "status": 200,
+      "latency_ms": 1100.5
+    },
+    {
+      "name": "Cloudflare HTTPS Controller Docs",
+      "url": "https://bigger-horizon-bath-rug.trycloudflare.com/proxy/controller/docs",
+      "status": 200,
+      "latency_ms": 492.5
+    },
+    {
+      "name": "Cloudflare HTTPS Prometheus View",
+      "url": "https://bigger-horizon-bath-rug.trycloudflare.com/proxy/prometheus/",
+      "status": 200,
+      "latency_ms": 462.7
+    },
+    {
+      "name": "Direct EC2 Dashboard Health",
+      "url": "http://32.202.60.12:8002/api/health",
+      "status": 200,
+      "latency_ms": 425.8
+    },
+    {
+      "name": "Direct EC2 NodePort Metrics",
+      "url": "http://32.202.60.12:30081/metrics",
+      "status": 200,
+      "latency_ms": 427.3
+    }
+  ],
+  "rbac_checks": {
+    "unauth_state_status": 401,
+    "reviewer_pod_scale_status": 403,
+    "reviewer_workload_status": 403,
+    "reviewer_admin_users_status": 403,
+    "admin_login_latency_ms": 565.1
+  },
+  "direct_pod_control": {
+    "scale_up": {
+      "previous_replicas": 1,
+      "target_replicas": 2,
+      "actual_kubernetes_replicas": 2,
+      "scaling_applied": true,
+      "action": "scale_up",
+      "manual_override": true,
+      "min_replicas": 1,
+      "max_replicas": 6
+    },
+    "scale_down": {
+      "previous_replicas": 2,
+      "target_replicas": 1,
+      "actual_kubernetes_replicas": 1,
+      "scaling_applied": true,
+      "action": "scale_down",
+      "manual_override": true,
+      "min_replicas": 1,
+      "max_replicas": 6
+    },
+    "resume_auto": {
+      "manual_override": false,
+      "actual_kubernetes_replicas": 1,
+      "min_replicas": 1,
+      "max_replicas": 6
+    }
+  },
+  "live_workload_summary": {
+    "scenario": "spike (150 RPS, 40s burst + recovery)",
+    "total_samples": 40,
+    "duration_observed_s": 75.92,
+    "peak_observed_rps": 95.5,
+    "peak_predicted_rps": 120.55,
+    "min_pods": 1,
+    "peak_k8s_replicas": 3,
+    "peak_prometheus_up_pods": 3,
+    "peak_cpu_percent": 50.1,
+    "mean_active_latency_ms": 53.46,
+    "max_latency_ms": 92.148,
+    "slo_breaches_over_200ms": 0,
+    "scale_up_events": 1,
+    "scale_down_events": 0
+  },
+  "prometheus_active_targets": [
+    {
+      "job": "controller",
+      "pod": "127.0.0.1:8003",
+      "health": "up",
+      "lastScrapeDuration": 0.001474882
+    },
+    {
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "health": "up",
+      "lastScrapeDuration": 0.002719426
+    },
+    {
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "health": "up",
+      "lastScrapeDuration": 0.103322954
+    },
+    {
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "health": "up",
+      "lastScrapeDuration": 0.00175295
+    }
+  ],
+  "prometheus_live_samples": [
+    {
+      "metric": "autoscaler_replicas",
+      "job": "controller",
+      "pod": "127.0.0.1:8003",
+      "value": "3"
+    },
+    {
+      "metric": "autoscaler_action",
+      "job": "controller",
+      "pod": "127.0.0.1:8003",
+      "value": "0"
+    },
+    {
+      "metric": "up",
+      "job": "controller",
+      "pod": "127.0.0.1:8003",
+      "value": "1"
+    },
+    {
+      "metric": "up",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "1"
+    },
+    {
+      "metric": "autoscaler_requests_total",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "5691"
+    },
+    {
+      "metric": "autoscaler_request_rate_rps",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "86.3"
+    },
+    {
+      "metric": "autoscaler_latency_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "92.4"
+    },
+    {
+      "metric": "autoscaler_process_cpu_percent",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "51.35"
+    },
+    {
+      "metric": "autoscaler_process_memory_mb",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "153.79"
+    },
+    {
+      "metric": "autoscaler_cpu_work_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-sbppf",
+      "value": "8"
+    },
+    {
+      "metric": "up",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "1"
+    },
+    {
+      "metric": "autoscaler_requests_total",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "148"
+    },
+    {
+      "metric": "autoscaler_request_rate_rps",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "0"
+    },
+    {
+      "metric": "autoscaler_latency_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "25.726"
+    },
+    {
+      "metric": "autoscaler_process_cpu_percent",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "0.2"
+    },
+    {
+      "metric": "autoscaler_process_memory_mb",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "51.21"
+    },
+    {
+      "metric": "autoscaler_cpu_work_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-68zvm",
+      "value": "8"
+    },
+    {
+      "metric": "up",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "1"
+    },
+    {
+      "metric": "autoscaler_requests_total",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "0"
+    },
+    {
+      "metric": "autoscaler_request_rate_rps",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "0"
+    },
+    {
+      "metric": "autoscaler_latency_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "0"
+    },
+    {
+      "metric": "autoscaler_process_cpu_percent",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "1.8"
+    },
+    {
+      "metric": "autoscaler_process_memory_mb",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "48.88"
+    },
+    {
+      "metric": "autoscaler_cpu_work_ms",
+      "job": "demo-application",
+      "pod": "demo-app-7b656576fc-gzkdl",
+      "value": "8"
+    }
+  ],
+  "users_count": 3,
+  "recent_audit_logs": [
+    {
+      "id": 30,
+      "timestamp": 1796221711.2084408,
+      "event_type": "WORKLOAD_DISPATCHED",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Started spike at 150 RPS for 40s."
+    },
+    {
+      "id": 29,
+      "timestamp": 1796221707.7359264,
+      "event_type": "AUTOSCALING_RESUMED",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Released manual pod lock and resumed autonomous scaling."
+    },
+    {
+      "id": 28,
+      "timestamp": 1796221707.2917264,
+      "event_type": "POD_SCALED_DIRECT",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Direct scale (down): 2 -> 1 pods."
+    },
+    {
+      "id": 27,
+      "timestamp": 1796221706.66368,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Administrator."
+    },
+    {
+      "id": 26,
+      "timestamp": 1796221704.7893476,
+      "event_type": "POD_SCALED_DIRECT",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Direct scale (up): 1 -> 2 pods."
+    },
+    {
+      "id": 25,
+      "timestamp": 1796221704.3354802,
+      "event_type": "AUTOSCALING_RESUMED",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Released manual pod lock and resumed autonomous scaling."
+    },
+    {
+      "id": 24,
+      "timestamp": 1796221703.8844805,
+      "event_type": "POLICY_CHANGED",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Switched scaling policy from 'forecasting_ppo' to 'forecasting_ppo'."
+    },
+    {
+      "id": 23,
+      "timestamp": 1796221701.7180388,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "reviewer",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Reviewer (Read-Only)."
+    },
+    {
+      "id": 22,
+      "timestamp": 1796221701.131645,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Administrator."
+    },
+    {
+      "id": 21,
+      "timestamp": 1796221699.7623303,
+      "event_type": "LOGIN_FAILED",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": false,
+      "details": "Incorrect password (1/5)."
+    },
+    {
+      "id": 20,
+      "timestamp": 1796221692.0868962,
+      "event_type": "LOGOUT",
+      "username": "nittu06",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "User signed out and revoked token."
+    },
+    {
+      "id": 19,
+      "timestamp": 1796221611.314038,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "admin",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Administrator."
+    },
+    {
+      "id": 18,
+      "timestamp": 1796219291.971427,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "nittu06",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Reviewer (Read-Only)."
+    },
+    {
+      "id": 17,
+      "timestamp": 1796219281.513135,
+      "event_type": "LOGOUT",
+      "username": "nittu06",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "User signed out and revoked token."
+    },
+    {
+      "id": 16,
+      "timestamp": 1796219263.5125477,
+      "event_type": "LOGIN_SUCCESS",
+      "username": "nittu06",
+      "ip_address": "redacted",
+      "success": true,
+      "details": "Signed in as Reviewer (Read-Only)."
+    }
+  ]
+}
