@@ -1058,13 +1058,13 @@ body {
     </div>
 
     <div class="nav-actions">
-      <a id="nav-link-target" href="http://127.0.0.1:30081/" target="_blank" class="nav-link-btn" title="Open live TaskFlow microservice">
+      <a id="nav-link-target" href="/target/" target="_blank" class="nav-link-btn" title="Open live TaskFlow microservice">
         <img src="/static/icons/external.png" class="ui-icon ui-icon-sm" alt=""> Target App
       </a>
-      <a id="nav-link-prom" href="http://127.0.0.1:9090/" target="_blank" class="nav-link-btn" title="Open Prometheus metrics interface">
-        <img src="/static/icons/telemetry.png" class="ui-icon ui-icon-sm" alt=""> Prometheus :9090
+      <a id="nav-link-prom" href="/proxy/prometheus/" target="_blank" class="nav-link-btn" title="Open Prometheus live targets &amp; metrics">
+        <img src="/static/icons/telemetry.png" class="ui-icon ui-icon-sm" alt=""> Prometheus
       </a>
-      <a id="nav-link-ctrl" href="http://127.0.0.1:8003/docs" target="_blank" class="nav-link-btn" title="Open PPO Controller OpenAPI docs">
+      <a id="nav-link-ctrl" href="/proxy/controller/docs" target="_blank" class="nav-link-btn" title="Open PPO Controller OpenAPI docs">
         <img src="/static/icons/cpu.png" class="ui-icon ui-icon-sm" alt=""> Controller API
       </a>
 
@@ -2755,15 +2755,6 @@ function renderPodFleet(podsList) {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  const host = window.location.hostname || '127.0.0.1';
-  const proto = window.location.protocol || 'http:';
-  const tLink = document.getElementById('nav-link-target');
-  const pLink = document.getElementById('nav-link-prom');
-  const cLink = document.getElementById('nav-link-ctrl');
-  if (tLink) tLink.href = `${proto}//${host}:30081/`;
-  if (pLink) pLink.href = `${proto}//${host}:9090/`;
-  if (cLink) cLink.href = `${proto}//${host}:8003/docs`;
-
   setDashboardTheme(currentTheme, false);
   checkAuthSession();
 });

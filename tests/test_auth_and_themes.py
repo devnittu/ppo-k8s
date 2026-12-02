@@ -248,3 +248,25 @@ def test_static_png_icons_served(client):
         res = client.get(rel)
         assert res.status_code == 200
         assert res.headers["content-type"].startswith("image/png")
+
+
+def test_single_port_reverse_proxies(client):
+    with patch("autoscaler.dashboard_api.requests.request") as mock_req:
+        mock_req.return_value.status_code = 200
+        mock_req.return_value.content = b"<html>TaskFlow</html>"
+        mock_req.return_value.text = "<html>'/openapi.json'</html>"
+        mock_req.return_value.headers = {"content-type": "text/html"}
+        target_res = client.get("/target/")
+        assert target_res.status_code == 200
+        assert b"TaskFlow" in target_res.content
+
+        ctrl_res = client.get("/proxy/controller/docs")
+        assert ctrl_res.status_code == 200
+        assert b"/proxy/controller/openapi.json" in ctrl_res.content
+
+    with patch("autoscaler.dashboard_api.requests.get") as mock_get:
+        mock_get.return_value.raise_for_status.return_value = None
+        mock_get.return_value.json.return_value = {"data": {"activeTargets": [], "result": []}}
+        prom_res = client.get("/proxy/prometheus/")
+        assert prom_res.status_code == 200
+        assert "Prometheus Live Telemetry Inspector" in prom_res.text

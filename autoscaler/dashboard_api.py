@@ -9,6 +9,8 @@ Features:
 """
 
 import csv
+import html
+import json
 import os
 import random
 import threading
@@ -18,8 +20,8 @@ from pathlib import Path
 from typing import Optional
 
 import requests
-from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -668,7 +670,141 @@ def dashboard() -> FileResponse:
 
 @app.get("/app")
 def todo_app_redirect():
-    return RedirectResponse(url="http://172.21.230.214:30081/")
+    return RedirectResponse(url="/target/")
+
+
+def _forward_http(base_url: str, subpath: str, request: Request, body_bytes: bytes | None = None) -> requests.Response:
+    target = f"{base_url.rstrip('/')}/{subpath.lstrip('/')}" if subpath else f"{base_url.rstrip('/')}/"
+    fwd_headers = {}
+    if "content-type" in request.headers:
+        fwd_headers["Content-Type"] = request.headers["content-type"]
+    return requests.request(
+        method=request.method,
+        url=target,
+        params=dict(request.query_params),
+        data=body_bytes if body_bytes else None,
+        headers=fwd_headers,
+        timeout=8,
+    )
+
+
+@app.get("/target")
+def target_root_redirect():
+    return RedirectResponse(url="/target/")
+
+
+@app.api_route("/target/{subpath:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def proxy_target(subpath: str, request: Request) -> Response:
+    body_bytes = await request.body()
+    try:
+        upstream = _forward_http(TARGET_URL, subpath, request, body_bytes)
+        media_type = upstream.headers.get("content-type", "application/json").split(";")[0]
+        return Response(content=upstream.content, status_code=upstream.status_code, media_type=media_type)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Target application unreachable: {exc}") from exc
+
+
+@app.get("/proxy/controller")
+def controller_docs_redirect():
+    return RedirectResponse(url="/proxy/controller/docs")
+
+
+@app.api_route("/proxy/controller/{subpath:path}", methods=["GET", "POST"])
+async def proxy_controller(subpath: str, request: Request) -> Response:
+    body_bytes = await request.body()
+    try:
+        upstream = _forward_http(CONTROLLER_URL, subpath, request, body_bytes)
+        content = upstream.content
+        media_type = upstream.headers.get("content-type", "application/json").split(";")[0]
+        if subpath == "docs" and "html" in media_type:
+            rewritten = upstream.text.replace("'/openapi.json'", "'/proxy/controller/openapi.json'").replace(
+                '"/openapi.json"', '"/proxy/controller/openapi.json"'
+            )
+            content = rewritten.encode("utf-8")
+        elif subpath == "openapi.json" and "json" in media_type:
+            spec = upstream.json()
+            spec["servers"] = [{"url": "/proxy/controller"}]
+            content = json.dumps(spec).encode("utf-8")
+        return Response(content=content, status_code=upstream.status_code, media_type=media_type)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Controller service unreachable: {exc}") from exc
+
+
+@app.get("/proxy/prometheus", include_in_schema=False)
+def prometheus_redirect():
+    return RedirectResponse(url="/proxy/prometheus/")
+
+
+@app.get("/proxy/prometheus/", response_class=HTMLResponse)
+def prometheus_live_view() -> HTMLResponse:
+    """Render live Prometheus targets and scraped metrics through the single dashboard port."""
+    targets_rows = []
+    metrics_rows = []
+    error_note = ""
+    try:
+        t_res = requests.get(f"{PROMETHEUS_URL.rstrip('/')}/api/v1/targets", timeout=3)
+        t_res.raise_for_status()
+        for t in t_res.json().get("data", {}).get("activeTargets", []):
+            labels = t.get("labels", {})
+            targets_rows.append(
+                f"<tr><td>{html.escape(labels.get('job', '-'))}</td>"
+                f"<td>{html.escape(labels.get('pod', labels.get('instance', '-')))}</td>"
+                f"<td><code>{html.escape(t.get('scrapeUrl', '-'))}</code></td>"
+                f"<td style='color:{'#10b981' if t.get('health') == 'up' else '#ef4444'};font-weight:700;'>"
+                f"{html.escape(str(t.get('health', 'unknown')).upper())}</td></tr>"
+            )
+        m_res = requests.get(
+            f"{PROMETHEUS_URL.rstrip('/')}/api/v1/query",
+            params={"query": '{__name__=~"autoscaler_.*|up"}'},
+            timeout=3,
+        )
+        m_res.raise_for_status()
+        for sample in m_res.json().get("data", {}).get("result", []):
+            metric = sample.get("metric", {})
+            name = metric.get("__name__", "-")
+            pod = metric.get("pod", metric.get("instance", "-"))
+            val = sample.get("value", ["", "-"])[1]
+            metrics_rows.append(
+                f"<tr><td><code>{html.escape(name)}</code></td>"
+                f"<td>{html.escape(metric.get('job', '-'))}</td>"
+                f"<td>{html.escape(pod)}</td>"
+                f"<td><strong>{html.escape(str(val))}</strong></td></tr>"
+            )
+    except Exception as exc:
+        error_note = f"<p style='color:#ef4444;'>Unable to reach Prometheus at {html.escape(PROMETHEUS_URL)}: {html.escape(str(exc))}</p>"
+
+    page = f"""<!doctype html><html><head><meta charset="utf-8"><title>Prometheus Telemetry Inspector</title>
+    <meta http-equiv="refresh" content="5">
+    <style>body{{background:#090e17;color:#f1f5f9;font-family:Inter,system-ui,sans-serif;padding:24px;max-width:1100px;margin:0 auto;}}
+    h1{{font-size:1.3rem;margin-bottom:6px;}} p.sub{{color:#94a3b8;font-size:.85rem;margin-bottom:18px;}}
+    .card{{background:#111b2e;border:1px solid #1e2c45;border-radius:10px;padding:16px;margin-bottom:18px;}}
+    table{{width:100%;border-collapse:collapse;font-size:.83rem;}} th,td{{padding:9px 10px;border-bottom:1px solid #1e2c45;text-align:left;}}
+    th{{color:#94a3b8;font-size:.73rem;text-transform:uppercase;}} a{{color:#3b82f6;text-decoration:none;font-weight:600;}}</style></head>
+    <body>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <div><h1>Prometheus Live Telemetry Inspector</h1><p class="sub">Auto-refreshes every 5s via Dashboard Proxy &middot; Raw API: <a href="/proxy/prometheus/api/v1/targets">/proxy/prometheus/api/v1/targets</a></p></div>
+      <a href="/">Back to Operations Console</a>
+    </div>
+    {error_note}
+    <div class="card"><h2 style="font-size:.95rem;margin-bottom:10px;">Active Scrape Targets</h2>
+      <table><thead><tr><th>Job</th><th>Pod / Instance</th><th>Scrape Endpoint</th><th>Health</th></tr></thead>
+      <tbody>{"".join(targets_rows) or "<tr><td colspan='4'>No active targets found.</td></tr>"}</tbody></table>
+    </div>
+    <div class="card"><h2 style="font-size:.95rem;margin-bottom:10px;">Live Scraped Metrics (autoscaler_* &amp; up)</h2>
+      <table><thead><tr><th>Metric</th><th>Job</th><th>Pod / Instance</th><th>Current Value</th></tr></thead>
+      <tbody>{"".join(metrics_rows) or "<tr><td colspan='4'>No samples found.</td></tr>"}</tbody></table>
+    </div></body></html>"""
+    return HTMLResponse(content=page)
+
+
+@app.get("/proxy/prometheus/api/{subpath:path}")
+def proxy_prometheus_api(subpath: str, request: Request) -> Response:
+    try:
+        upstream = _forward_http(PROMETHEUS_URL, f"api/{subpath}", request)
+        media_type = upstream.headers.get("content-type", "application/json").split(";")[0]
+        return Response(content=upstream.content, status_code=upstream.status_code, media_type=media_type)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Prometheus unreachable: {exc}") from exc
 
 
 @app.get("/api/state")

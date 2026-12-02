@@ -543,7 +543,7 @@ let todosData = [];
 
 async function loadTodos() {
   try {
-    const res = await fetch('/api/todos');
+    const res = await fetch('api/todos');
     if (!res.ok) return;
     const data = await res.json();
     todosData = data.todos || [];
@@ -601,7 +601,7 @@ async function addTodo() {
   if (!title) return;
   input.value = '';
   try {
-    const res = await fetch('/api/todos', {
+    const res = await fetch('api/todos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, category })
@@ -612,21 +612,21 @@ async function addTodo() {
 
 async function toggleTodo(id) {
   try {
-    const res = await fetch(`/api/todos/${id}/toggle`, { method: 'POST' });
+    const res = await fetch(`api/todos/${id}/toggle`, { method: 'POST' });
     if (res.ok) loadTodos();
   } catch (e) {}
 }
 
 async function deleteTodo(id) {
   try {
-    const res = await fetch(`/api/todos/${id}`, { method: 'DELETE' });
+    const res = await fetch(`api/todos/${id}`, { method: 'DELETE' });
     if (res.ok) loadTodos();
   } catch (e) {}
 }
 
 async function clearCompleted() {
   try {
-    const res = await fetch('/api/todos/clear-completed', { method: 'POST' });
+    const res = await fetch('api/todos/clear-completed', { method: 'POST' });
     if (res.ok) loadTodos();
   } catch (e) {}
 }
