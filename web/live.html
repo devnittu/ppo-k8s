@@ -1061,8 +1061,11 @@ body {
       <a id="nav-link-target" href="/target/" target="_blank" class="nav-link-btn" title="Open live TaskFlow microservice">
         <img src="/static/icons/external.png" class="ui-icon ui-icon-sm" alt=""> Target App
       </a>
-      <a id="nav-link-prom" href="/proxy/prometheus/" target="_blank" class="nav-link-btn" title="Open Prometheus live targets &amp; metrics">
-        <img src="/static/icons/telemetry.png" class="ui-icon ui-icon-sm" alt=""> Prometheus
+      <a id="nav-link-prom-ui" href="/prom/graph?g0.expr=autoscaler_request_rate_rps&g0.tab=0" target="_blank" class="nav-link-btn" title="Open real Prometheus Web UI graphs">
+        <img src="/static/icons/telemetry.png" class="ui-icon ui-icon-sm" alt=""> Prometheus Graph
+      </a>
+      <a id="nav-link-prom" href="/proxy/prometheus/" target="_blank" class="nav-link-btn" title="Open Prometheus live targets &amp; metrics inspector">
+        <img src="/static/icons/health.png" class="ui-icon ui-icon-sm" alt=""> Targets Inspector
       </a>
       <a id="nav-link-ctrl" href="/proxy/controller/docs" target="_blank" class="nav-link-btn" title="Open PPO Controller OpenAPI docs">
         <img src="/static/icons/cpu.png" class="ui-icon ui-icon-sm" alt=""> Controller API

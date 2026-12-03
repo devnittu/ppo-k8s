@@ -110,7 +110,7 @@ After=network.target k3s.service
 [Service]
 Type=simple
 WorkingDirectory=$APP_DIR
-ExecStart=$PROM_DIR/prometheus --config.file=$APP_DIR/prometheus.yml --web.listen-address=0.0.0.0:9090 --storage.tsdb.path=$APP_DIR/.prometheus-data
+ExecStart=$PROM_DIR/prometheus --config.file=$APP_DIR/prometheus.yml --web.listen-address=0.0.0.0:9090 --web.external-url=/prom --web.route-prefix=/prom --storage.tsdb.path=$APP_DIR/.prometheus-data
 Restart=always
 RestartSec=3
 
@@ -128,7 +128,7 @@ Type=simple
 WorkingDirectory=$APP_DIR
 Environment="PYTHONPATH=$APP_DIR"
 Environment="TARGET_URL=http://127.0.0.1:30081"
-Environment="PROMETHEUS_URL=http://127.0.0.1:9090"
+Environment="PROMETHEUS_URL=http://127.0.0.1:9090/prom"
 Environment="ENABLE_KUBERNETES=true"
 Environment="KUBE_API=true"
 Environment="KUBE_IN_CLUSTER=false"
@@ -160,7 +160,7 @@ WorkingDirectory=$APP_DIR
 Environment="PYTHONPATH=$APP_DIR"
 Environment="TARGET_URL=http://127.0.0.1:30081"
 Environment="CONTROLLER_URL=http://127.0.0.1:8003"
-Environment="PROMETHEUS_URL=http://127.0.0.1:9090"
+Environment="PROMETHEUS_URL=http://127.0.0.1:9090/prom"
 Environment="ADMIN_USERNAME=$ADMIN_USERNAME"
 Environment="ADMIN_PASSWORD=$ADMIN_PASSWORD"
 Environment="ADMIN_EMAIL=$ADMIN_EMAIL"
@@ -184,6 +184,42 @@ for _ in $(seq 1 20); do
   sleep 2
 done
 
+echo "=== [7/7] Installing & starting Cloudflare HTTPS Quick Tunnel ==="
+if ! command -v cloudflared >/dev/null 2>&1; then
+  curl -fsSL -o /usr/local/bin/cloudflared \
+    "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${PROM_ARCH}"
+  chmod +x /usr/local/bin/cloudflared
+fi
+
+cat > /etc/systemd/system/cloudflared-quick.service <<EOF
+[Unit]
+Description=Cloudflare Quick Tunnel for Predictive Autoscaler
+After=network-online.target autoscaler-dashboard.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8002
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now cloudflared-quick
+systemctl restart cloudflared-quick
+
+TUNNEL_URL=""
+for _ in $(seq 1 15); do
+  TUNNEL_URL="$(journalctl -b -u cloudflared-quick --no-pager 2>/dev/null | grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' | tail -n 1 || true)"
+  if [[ -n "$TUNNEL_URL" ]]; then
+    break
+  fi
+  sleep 2
+done
+
 IMDS_TOK="$(curl -fsS --max-time 2 -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null || true)"
 if [[ -n "$IMDS_TOK" ]]; then
   PUBLIC_IP="$(curl -fsS --max-time 2 -H "X-aws-ec2-metadata-token: $IMDS_TOK" http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
@@ -196,7 +232,10 @@ echo ""
 echo "============================================================"
 echo "  DEPLOYMENT COMPLETE"
 echo "============================================================"
-echo "  Dashboard URL:   http://${PUBLIC_IP}:8002/"
-echo "  Admin Login:     ${ADMIN_USERNAME}"
-echo "  Reviewer Login:  reviewer (or Reviewer Sign Up tab)"
+echo "  Dashboard URL (HTTPS):   ${TUNNEL_URL:-Check journalctl -u cloudflared-quick}"
+echo "  Dashboard URL (Direct):  http://${PUBLIC_IP}:8002/"
+echo "  Prometheus Graph UI:     ${TUNNEL_URL:-http://${PUBLIC_IP}:8002}/prom/graph?g0.expr=autoscaler_request_rate_rps&g0.tab=0"
+echo "  TaskFlow Demo App:       ${TUNNEL_URL:-http://${PUBLIC_IP}:8002}/target/"
+echo "  Admin Login:             ${ADMIN_USERNAME}"
+echo "  Reviewer Login:          reviewer (or Reviewer Sign Up tab)"
 echo "============================================================"

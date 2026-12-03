@@ -782,7 +782,7 @@ def prometheus_live_view() -> HTMLResponse:
     th{{color:#94a3b8;font-size:.73rem;text-transform:uppercase;}} a{{color:#3b82f6;text-decoration:none;font-weight:600;}}</style></head>
     <body>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-      <div><h1>Prometheus Live Telemetry Inspector</h1><p class="sub">Auto-refreshes every 5s via Dashboard Proxy &middot; Raw API: <a href="/proxy/prometheus/api/v1/targets">/proxy/prometheus/api/v1/targets</a></p></div>
+      <div><h1>Prometheus Live Telemetry Inspector</h1><p class="sub">Auto-refreshes every 5s via Dashboard Proxy &middot; Raw API: <a href="/proxy/prometheus/api/v1/targets">/proxy/prometheus/api/v1/targets</a> &middot; <a href="/prom/graph?g0.expr=autoscaler_request_rate_rps&g0.tab=0">Open Real Prometheus Graph UI &rarr;</a></p></div>
       <a href="/">Back to Operations Console</a>
     </div>
     {error_note}
@@ -805,6 +805,44 @@ def proxy_prometheus_api(subpath: str, request: Request) -> Response:
         return Response(content=upstream.content, status_code=upstream.status_code, media_type=media_type)
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Prometheus unreachable: {exc}") from exc
+
+
+def _forward_prometheus_ui(subpath: str, request: Request, body_bytes: bytes | None = None) -> Response:
+    try:
+        upstream = _forward_http(PROMETHEUS_URL, subpath, request, body_bytes)
+        content = upstream.content
+        media_type = upstream.headers.get("content-type", "text/html").split(";")[0]
+        if "html" in media_type and not PROMETHEUS_URL.rstrip("/").endswith("/prom"):
+            text = upstream.text
+            if "<base " not in text:
+                text = text.replace("<head>", '<head><base href="/prom/">', 1)
+            content = text.encode("utf-8")
+        return Response(content=content, status_code=upstream.status_code, media_type=media_type)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Prometheus UI unreachable: {exc}") from exc
+
+
+@app.get("/prom", include_in_schema=False)
+@app.get("/prom/", include_in_schema=False)
+def prom_ui_root_redirect():
+    return RedirectResponse(url="/prom/graph?g0.expr=autoscaler_request_rate_rps&g0.tab=0")
+
+
+@app.api_route("/prom/{subpath:path}", methods=["GET", "POST"])
+async def proxy_prometheus_ui(subpath: str, request: Request) -> Response:
+    body_bytes = await request.body()
+    return _forward_prometheus_ui(subpath, request, body_bytes)
+
+
+@app.get("/assets/{subpath:path}", include_in_schema=False)
+def proxy_prometheus_root_assets(subpath: str, request: Request) -> Response:
+    return _forward_prometheus_ui(f"assets/{subpath}", request)
+
+
+@app.api_route("/api/v1/{subpath:path}", methods=["GET", "POST"], include_in_schema=False)
+async def proxy_prometheus_root_api(subpath: str, request: Request) -> Response:
+    body_bytes = await request.body()
+    return _forward_prometheus_ui(f"api/v1/{subpath}", request, body_bytes)
 
 
 @app.get("/api/state")

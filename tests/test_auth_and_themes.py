@@ -264,6 +264,16 @@ def test_single_port_reverse_proxies(client):
         assert ctrl_res.status_code == 200
         assert b"/proxy/controller/openapi.json" in ctrl_res.content
 
+        mock_req.return_value.text = "<html><head><title>Prometheus</title></head></html>"
+        mock_req.return_value.content = mock_req.return_value.text.encode("utf-8")
+        prom_ui_redir = client.get("/prom", follow_redirects=False)
+        assert prom_ui_redir.status_code == 307
+        assert "/prom/graph" in prom_ui_redir.headers["location"]
+
+        prom_ui_res = client.get("/prom/graph")
+        assert prom_ui_res.status_code == 200
+        assert b"Prometheus" in prom_ui_res.content
+
     with patch("autoscaler.dashboard_api.requests.get") as mock_get:
         mock_get.return_value.raise_for_status.return_value = None
         mock_get.return_value.json.return_value = {"data": {"activeTargets": [], "result": []}}
