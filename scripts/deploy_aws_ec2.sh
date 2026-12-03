@@ -185,10 +185,12 @@ for _ in $(seq 1 20); do
 done
 
 echo "=== [7/7] Installing & starting Cloudflare HTTPS Quick Tunnel ==="
-if ! command -v cloudflared >/dev/null 2>&1; then
-  curl -fsSL -o /usr/local/bin/cloudflared \
+CLOUDFLARED_BIN="$(command -v cloudflared || true)"
+if [[ -z "$CLOUDFLARED_BIN" ]]; then
+  CLOUDFLARED_BIN="/usr/local/bin/cloudflared"
+  curl -fsSL -o "$CLOUDFLARED_BIN" \
     "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${PROM_ARCH}"
-  chmod +x /usr/local/bin/cloudflared
+  chmod +x "$CLOUDFLARED_BIN"
 fi
 
 cat > /etc/systemd/system/cloudflared-quick.service <<EOF
@@ -199,7 +201,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8002
+ExecStart=${CLOUDFLARED_BIN} tunnel --no-autoupdate --url http://127.0.0.1:8002
 Restart=always
 RestartSec=3
 
@@ -207,13 +209,14 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
+TUNNEL_SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
 systemctl daemon-reload
 systemctl enable --now cloudflared-quick
 systemctl restart cloudflared-quick
 
 TUNNEL_URL=""
 for _ in $(seq 1 15); do
-  TUNNEL_URL="$(journalctl -b -u cloudflared-quick --no-pager 2>/dev/null | grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' | tail -n 1 || true)"
+  TUNNEL_URL="$(journalctl --since "$TUNNEL_SINCE" -u cloudflared-quick --no-pager 2>/dev/null | grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' | tail -n 1 || true)"
   if [[ -n "$TUNNEL_URL" ]]; then
     break
   fi
